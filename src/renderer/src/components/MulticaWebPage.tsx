@@ -1,7 +1,13 @@
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
-import { useRegistry, usePrefs } from '../queries'
+import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../queries'
 import { useUi } from '../stores/ui'
 import { IssuePanel } from './IssuePanel'
+
+function panelAction(status?: string): '审查' | '回填' | null {
+  if (status === 'in_review') return '审查'
+  if (status === 'done') return '回填'
+  return null
+}
 
 function localWebUrl(configured?: string | null): string {
   const home = normalizeMulticaWebUrl(configured)
@@ -27,7 +33,13 @@ export function MulticaWebPage() {
   const closeWorkspace = useUi((s) => s.closeWorkspace)
   const cloud = url.startsWith('https://multica.ai') || url.startsWith('https://www.multica.ai')
   const issueId = useUi((s) => s.issueId)
-  const setIssueId = useUi((s) => s.setIssueId)
+  const dismissed = useUi((s) => s.dismissedIssueId) === issueId
+  const dismissIssuePanel = useUi((s) => s.dismissIssuePanel)
+  const showIssuePanel = useUi((s) => s.showIssuePanel)
+  const pageUrl = useMulticaPageUrl()
+  const detail = useMulticaIssue(issueId, pageUrl)
+  const action = panelAction(detail.data?.issue.status)
+  const showPanel = Boolean(issueId && action && !dismissed)
   const projects = useRegistry().data?.projects ?? []
 
   return (
@@ -42,13 +54,20 @@ export function MulticaWebPage() {
         <span className="muted mono multica-web-url" title={url}>
           {url}
         </span>
+        {issueId && action && dismissed && (
+          <button className="btn btn-small btn-ghost" type="button" onClick={showIssuePanel}>
+            {action}
+          </button>
+        )}
         <button className="btn btn-small btn-ghost" type="button" onClick={() => closeWorkspace()}>
           关闭
         </button>
       </div>
       <div className="multica-web-body">
         <iframe key={`${nav}:${url}`} title="Multica" src={url} />
-        {issueId && <IssuePanel key={issueId} issueId={issueId} projects={projects} onClose={() => setIssueId(null)} />}
+        {showPanel && issueId && (
+          <IssuePanel key={issueId} issueId={issueId} projects={projects} onClose={dismissIssuePanel} />
+        )}
       </div>
     </div>
   )

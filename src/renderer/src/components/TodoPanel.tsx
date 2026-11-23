@@ -64,7 +64,8 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
               <button
                 className="btn btn-small btn-ghost"
                 onClick={() => {
-                  openIssue(item.issue!)
+                  const found = overview.data?.issues.find((issue) => issue.identifier === item.issue)
+                  openIssue(item.issue!, found?.url)
                 }}
               >
                 {item.issue}

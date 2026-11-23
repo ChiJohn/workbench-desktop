@@ -104,7 +104,10 @@ export function useGlobalEvents(): void {
       api.on.knowledgeProgress((text) => useKnowledge.getState().setProgress(text)),
       api.on.multicaOpen((url) => useUi.getState().openMultica(url)),
       api.on.multicaProject((projectId) => {
-        const web = qc.getQueryData<MulticaWebProjects>(qk.multicaWeb)
+        const web = qc
+          .getQueriesData<MulticaWebProjects>({ queryKey: qk.multicaWeb })
+          .map((entry) => entry[1])
+          .find((data) => data?.projects.some((project) => project.id === projectId))
         const repoId = web?.projects.find((project) => project.id === projectId)?.repoId
         if (!repoId || useUi.getState().projectId === repoId) return
         const repo = qc.getQueryData<RegistryResult>(qk.registry)?.projects.find((project) => project.id === repoId)

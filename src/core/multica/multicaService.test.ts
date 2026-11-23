@@ -334,5 +334,22 @@ describe('MulticaService.syncProjects', () => {
     expect(page.projects.find((item) => item.id === 'p1')?.repoId).toBe(REPOS[0].id)
     expect(f.calls.filter((call) => call.args[0] === 'project' || call.args[0] === 'workspace').every((call) => call.profile === 'local')).toBe(true)
   })
+
+  it('lists open issues from the server showing the page', async () => {
+    const f = fakeCli({
+      ...baseRoutes({ in_review: [issue(3, 'in_review')] })
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : undefined)
+    })
+    const issues = await s.webIssues('http://localhost:3000/jinbi/issues')
+    expect(issues.map((item) => item.identifier)).toEqual(['JINB-3'])
+    expect(issues[0]?.repoId).toBe(REPOS[0].id)
+    const listed = f.calls.filter((call) => call.args[0] === 'issue' && call.args[1] === 'list')
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.every((call) => call.profile === 'local')).toBe(true)
+  })
 })
 

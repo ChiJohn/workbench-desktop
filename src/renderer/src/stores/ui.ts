@@ -35,6 +35,8 @@ interface UiState {
   taskKey: string | null
   /** 内嵌 Multica 当前打开的任务编号，例如 JINB-1 */
   issueId: string | null
+  /** 用户收起了这条任务的审查栏，同一条任务不再自动展开 */
+  dismissedIssueId: string | null
   /** 内嵌 Multica 当前要打开的地址。空则用设置里的网页地址 */
   multicaUrl: string | null
   /** 同一地址再次跳转时也重新加载 */
@@ -56,6 +58,8 @@ interface UiState {
   setLogTab(tab: { kind: 'run' | 'shell'; id: string } | null): void
   setTaskKey(key: string | null): void
   setIssueId(id: string | null): void
+  dismissIssuePanel(): void
+  showIssuePanel(): void
   /** 打开内嵌 Multica 的这条任务，并带上审查侧栏 */
   openIssue(identifier: string, url?: string): void
   /** 打开内嵌 Multica。传入地址时打开该页，否则保留当前页 */
@@ -125,6 +129,7 @@ export const useUi = create<UiState>((set) => ({
   logTab: null,
   taskKey: null,
   issueId: null,
+  dismissedIssueId: null,
   multicaUrl: null,
   multicaNav: 0,
   openWorkspace: (id) => set((state) => openWorkspace(navOf(state), id)),
@@ -161,20 +166,31 @@ export const useUi = create<UiState>((set) => ({
     }),
   setLogTab: (logTab) => set({ logTab }),
   setTaskKey: (taskKey) => set({ taskKey }),
-  setIssueId: (issueId) => set({ issueId }),
+  setIssueId: (issueId) =>
+    set((state) => ({
+      issueId,
+      dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null
+    })),
+  dismissIssuePanel: () => set((state) => ({ dismissedIssueId: state.issueId })),
+  showIssuePanel: () => set({ dismissedIssueId: null }),
   openIssue: (identifier, url) =>
     set((state) => ({
       ...openWorkspace(navOf(state), 'multica'),
       issueId: identifier,
+      dismissedIssueId: null,
       ...(url ? { multicaUrl: url } : {}),
       multicaNav: state.multicaNav + 1
     })),
   openMultica: (url) =>
-    set((state) => ({
-      ...openWorkspace(navOf(state), 'multica'),
-      ...(url ? { multicaUrl: url, issueId: multicaIssueKeyFromUrl(url) } : {}),
-      multicaNav: state.multicaNav + 1
-    })),
+    set((state) => {
+      const issueId = url ? multicaIssueKeyFromUrl(url) : state.issueId
+      return {
+        ...openWorkspace(navOf(state), 'multica'),
+        ...(url ? { multicaUrl: url, issueId } : {}),
+        dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null,
+        multicaNav: state.multicaNav + 1
+      }
+    }),
   deposit: null,
   offerDeposit: (deposit) => set({ deposit }),
   clearDeposit: () => set({ deposit: null }),

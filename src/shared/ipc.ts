@@ -155,6 +155,7 @@ export const Channels = {
   multicaLaunchDesktop: 'multica.launchDesktop',
   multicaSyncProjects: 'multica.syncProjects',
   multicaWebProjects: 'multica.webProjects',
+  multicaWebIssues: 'multica.webIssues',
   reportCollect: 'report.collect',
   reportGenerate: 'report.generate',
   reportCancel: 'report.cancel',
@@ -263,7 +264,9 @@ export interface WorkbenchApi {
     /** 把工作台仓库同步到当前 multica 工作区 */
     syncProjects(): Promise<Result<MulticaProjectSyncResult>>
     /** 内嵌页面所在服务上的项目，和面板地址同一套 id */
-    webProjects(): Promise<Result<MulticaWebProjects>>
+    webProjects(pageUrl?: string): Promise<Result<MulticaWebProjects>>
+    /** 内嵌页面上未完成的任务 */
+    webIssues(pageUrl?: string): Promise<Result<MulticaIssue[]>>
   }
   runner: {
     scripts(projectId: string): Promise<Result<ScriptsInfo>>

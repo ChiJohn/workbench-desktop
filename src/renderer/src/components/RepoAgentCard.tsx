@@ -1,6 +1,6 @@
 import type { Project } from '../../../shared/types'
 import { multicaProjectPage } from '../../../shared/multicaWeb'
-import { useMulticaOverview, useMulticaWebProjects, useOpenMulticaIssue, usePrefs } from '../queries'
+import { useMulticaPageUrl, useMulticaWebIssues, useMulticaWebProjects, useOpenMulticaIssue } from '../queries'
 import { useUi } from '../stores/ui'
 import { ISSUE_STATUS_LABELS, IssueRow } from './AgentsPage'
 import { CollapsibleCard } from './CollapsibleCard'
@@ -8,24 +8,24 @@ import { CollapsibleCard } from './CollapsibleCard'
 const STATUS_ORDER = ['in_review', 'in_progress', 'blocked', 'todo', 'backlog']
 
 export function RepoAgentCard({ project }: { project: Project }) {
-  const overview = useMulticaOverview()
-  const web = useMulticaWebProjects()
-  const prefs = usePrefs()
+  const pageUrl = useMulticaPageUrl()
+  const web = useMulticaWebProjects(pageUrl)
+  const listed = useMulticaWebIssues(pageUrl)
   const openIssue = useOpenMulticaIssue()
   const openMultica = useUi((s) => s.openMultica)
   const openSettings = useUi((s) => s.openSettings)
 
-  const linked = overview.data ? overview.data.projects.filter((p) => p.repoId === project.id) : []
+  const linked = web.data ? web.data.projects.filter((p) => p.repoId === project.id) : []
   const linkedIds = new Set(linked.map((p) => p.id))
-  const issues = overview.data
-    ? overview.data.issues
+  const issues = listed.data
+    ? listed.data
         .filter((i) => i.projectId && linkedIds.has(i.projectId))
         .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
     : []
 
   const body = () => {
-    if (overview.isPending) return <p className="hint">从 multica 读取中…</p>
-    if (!overview.data) return <p className="muted">multica 不可用：{overview.error?.message}</p>
+    if (web.isPending || listed.isPending) return <p className="hint">从 multica 读取中…</p>
+    if (!web.data || !listed.data) return <p className="muted">multica 不可用：{(listed.error ?? web.error)?.message}</p>
     if (linked.length === 0) {
       return (
         <p className="hint">
@@ -45,7 +45,7 @@ export function RepoAgentCard({ project }: { project: Project }) {
                 key={p.id}
                 className="btn btn-small btn-ghost"
                 type="button"
-                onClick={() => openMultica(multicaProjectPage(prefs.data?.multica?.webUrl, p.id, web.data?.slug))}
+                onClick={() => openMultica(multicaProjectPage(pageUrl, p.id, web.data?.slug))}
               >
                 {p.title}
               </button>

@@ -44,8 +44,7 @@ export function focusProject(state: WorkspaceNav, id: string): WorkspaceNav {
 
 export function clickProject(state: WorkspaceNav, id: string): WorkspaceNav {
   if (id !== state.projectId) return focusProject(state, id)
-  if (state.settingsOpen) return { ...state, settingsOpen: false, workspace: null }
-  if (state.workspace) return closeWorkspace(state)
+  if (state.settingsOpen) return { ...state, settingsOpen: false }
   return state
 }
 

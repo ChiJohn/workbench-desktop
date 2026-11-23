@@ -48,7 +48,8 @@ const api: WorkbenchApi = {
     backfill: (id, pageUrl) => invoke(Channels.multicaBackfill, id, pageUrl),
     launchDesktop: () => invoke(Channels.multicaLaunchDesktop),
     syncProjects: () => invoke(Channels.multicaSyncProjects),
-    webProjects: () => invoke(Channels.multicaWebProjects)
+    webProjects: (pageUrl) => invoke(Channels.multicaWebProjects, pageUrl),
+    webIssues: (pageUrl) => invoke(Channels.multicaWebIssues, pageUrl)
   },
   runner: {
     scripts: (id) => invoke(Channels.runnerScripts, id),

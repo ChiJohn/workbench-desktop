@@ -171,9 +171,9 @@ export class MulticaService {
     return this.context(await this.loadMeta()).projects.get(projectId) ?? null
   }
 
-  /** 内嵌页面所在服务上的项目。本机页面不能拿云端项目 id 去打开。 */
-  async webProjects(): Promise<MulticaWebProjects> {
-    const profile = this.deps.webProfile?.()
+  /** 内嵌页面所在服务上的项目。传入页面地址时跟这一页同一台，否则用设置里的地址。 */
+  async webProjects(pageUrl?: string): Promise<MulticaWebProjects> {
+    const profile = this.deps.webProfile?.(pageUrl)
     const call = profile ? { profile } : {}
     const workspaces = (await this.cli.json<MulticaWorkspace[]>(['workspace', 'list', '--full-id'], call)) ?? []
     const wanted = this.deps.prefs().workspaceId
@@ -191,6 +191,15 @@ export class MulticaService {
         return { id: item.id, title: item.title, ...match }
       })
     }
+  }
+
+  /** 内嵌页面上未完成的任务，和 webProjects 同一台服务。 */
+  async webIssues(pageUrl?: string): Promise<MulticaIssue[]> {
+    const { opts, ctx } = await this.scope(pageUrl)
+    const lists = await mapLimit(OPEN_STATUSES, CONCURRENCY, (status) =>
+      this.listIssues(opts.workspaceId, ['--status', status], opts.profile)
+    )
+    return lists.flat().map((raw) => this.toIssue(raw, ctx))
   }
 
   /** 把工作台仓库同步到当前工作区：缺项目则新建，描述里缺仓库路径则补上。 */
@@ -312,12 +321,13 @@ export class MulticaService {
     return raws.map((r, i) => ({ ...this.toIssue(r, ctx), conclusion: conclusions[i] ?? null }))
   }
 
-  private async listIssues(workspaceId: string, filter: string[]): Promise<RawIssue[]> {
+  private async listIssues(workspaceId: string, filter: string[], profile?: string): Promise<RawIssue[]> {
     const all: RawIssue[] = []
+    const opts = profile ? { workspaceId, profile } : { workspaceId }
     for (let page = 0; page < MAX_PAGES; page++) {
       const res = await this.cli.json<IssuePage>(
         ['issue', 'list', ...filter, '--limit', String(PAGE_SIZE), '--offset', String(page * PAGE_SIZE), '--fields', ISSUE_FIELDS],
-        { workspaceId }
+        opts
       )
       all.push(...(res?.issues ?? []))
       if (!res?.has_more) break

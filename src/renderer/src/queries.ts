@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../shared/ipc'
-import { multicaIssuePage, normalizeMulticaWebUrl } from '../../shared/multicaWeb'
+import { isEmbeddableMulticaUrl, multicaIssuePage, normalizeMulticaWebUrl } from '../../shared/multicaWeb'
 import type { OpenerKind, PrefsPatch, Project, ReleaseRequest, ReportKind, ReportRange } from '../../shared/types'
 import { api, unwrap } from './api'
 import { useReleases } from './stores/releases'
@@ -29,6 +29,7 @@ export const qk = {
   tapdDetail: (key: string) => ['tapdDetail', key] as const,
   multica: ['multica'] as const,
   multicaWeb: ['multicaWeb'] as const,
+  multicaWebIssues: (origin = '') => ['multicaWebIssues', origin] as const,
   multicaIssue: (id: string, origin = '') => ['multicaIssue', id, origin] as const,
   multicaByTapd: (key: string) => ['multicaByTapd', key] as const,
   gitChanges: (id: string) => ['gitChanges', id] as const,
@@ -48,10 +49,23 @@ export function useMulticaOverview() {
   })
 }
 
-export function useMulticaWebProjects() {
+export function useMulticaWebProjects(pageUrl?: string) {
+  const origin = multicaPageOrigin(pageUrl)
   return useQuery({
-    queryKey: qk.multicaWeb,
-    queryFn: () => unwrap(api.multica.webProjects()),
+    queryKey: [...qk.multicaWeb, origin],
+    queryFn: () => unwrap(api.multica.webProjects(pageUrl)),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false
+  })
+}
+
+export function useMulticaWebIssues(pageUrl?: string) {
+  const origin = multicaPageOrigin(pageUrl)
+  return useQuery({
+    queryKey: qk.multicaWebIssues(origin),
+    queryFn: () => unwrap(api.multica.webIssues(pageUrl)),
+    enabled: Boolean(pageUrl),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false
@@ -65,6 +79,7 @@ export async function refreshMultica(qc: QueryClient, force: boolean): Promise<v
     toast.error(e, '刷新 multica 失败')
   }
   void qc.invalidateQueries({ queryKey: qk.multicaWeb })
+  void qc.invalidateQueries({ queryKey: ['multicaWebIssues'] })
 }
 
 function multicaPageOrigin(pageUrl?: string | null): string {
@@ -93,13 +108,13 @@ export function useMulticaIssue(id: string | null, pageUrl?: string) {
   })
 }
 
-export function useOpenMulticaIssue(): (identifier: string) => void {
-  const prefs = usePrefs()
-  const web = useMulticaWebProjects()
-  const webUrl = prefs.data?.multica?.webUrl
+export function useOpenMulticaIssue(): (identifier: string, issueUrl?: string) => void {
+  const pageUrl = useMulticaPageUrl()
+  const web = useMulticaWebProjects(pageUrl)
   const slug = web.data?.slug
-  return (identifier: string) => {
-    useUi.getState().openIssue(identifier, multicaIssuePage(webUrl, identifier, slug))
+  return (identifier, issueUrl) => {
+    const page = issueUrl && isEmbeddableMulticaUrl(issueUrl) ? issueUrl : multicaIssuePage(pageUrl, identifier, slug)
+    useUi.getState().openIssue(identifier, page)
   }
 }
 

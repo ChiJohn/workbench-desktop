@@ -61,7 +61,7 @@ function DispatchButton({
 
   if (existing.data) {
     return (
-      <button className="btn" onClick={() => openIssue(existing.data!.identifier)}>
+      <button className="btn" onClick={() => openIssue(existing.data!.identifier, existing.data!.url)}>
         已派单 {existing.data.identifier}
       </button>
     )

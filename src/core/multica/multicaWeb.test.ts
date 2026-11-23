@@ -8,6 +8,7 @@ import {
   multicaIssuePage,
   multicaPanelUrl,
   multicaProjectIdFromUrl,
+  multicaProjectLinkUrl,
   multicaProjectPage,
   normalizeMulticaWebUrl
 } from '../../shared/multicaWeb'
@@ -53,6 +54,13 @@ describe('multica web url', () => {
     )
   })
 
+  it('does not replace an open issue with the linked project page', () => {
+    const projectPage = 'http://localhost:3000/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6'
+    expect(multicaProjectLinkUrl('http://localhost:3000/jinbi/issues/JINB-1', projectPage)).toBeNull()
+    expect(multicaProjectLinkUrl('http://localhost:3000/jinbi/issues', projectPage)).toBe(projectPage)
+    expect(multicaProjectLinkUrl(projectPage, projectPage)).toBeNull()
+  })
+
   it('builds an issue page and reads the identifier back', () => {
     expect(multicaIssuePage('http://localhost:3000', 'JINB-1', 'jinbi')).toBe('http://localhost:3000/jinbi/issues/JINB-1')
     expect(multicaIssueKeyFromUrl('http://localhost:3000/jinbi/issues/JINB-1')).toBe('JINB-1')
@@ -71,9 +79,15 @@ describe('multica web url', () => {
     expect(multicaProjectIdFromUrl('https://example.com/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6')).toBeNull()
   })
 
-  it('embeds cloud, localhost, and the configured origin', () => {
+  it('embeds cloud, the local multica port, and the configured origin', () => {
     expect(isEmbeddableMulticaUrl(CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL)).toBe(true)
     expect(isEmbeddableMulticaUrl('http://127.0.0.1:3000/jinbi/issues', DEFAULT_MULTICA_WEB_URL)).toBe(true)
     expect(isEmbeddableMulticaUrl('http://192.168.1.8:3000/jinbi', 'http://192.168.1.8:3000')).toBe(true)
+  })
+
+  it('leaves other localhost ports for the external browser', () => {
+    expect(isEmbeddableMulticaUrl('http://localhost:5173/', DEFAULT_MULTICA_WEB_URL)).toBe(false)
+    expect(isEmbeddableMulticaUrl('http://127.0.0.1:8080/app', DEFAULT_MULTICA_WEB_URL)).toBe(false)
+    expect(multicaPanelUrl('http://localhost:5173/', DEFAULT_MULTICA_WEB_URL)).toBeNull()
   })
 })

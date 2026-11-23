@@ -631,9 +631,13 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (!project) throw new AppError('MULTICA_NO_REPO', '任务没有对应仓库，请先在设置中映射 multica 项目')
     return backfill(detail, project)
   })
-  handle(Channels.multicaWebProjects, async () => {
+  handle(Channels.multicaWebProjects, async (pageUrl?: string) => {
     await registry.current().catch(() => null)
-    return multica.webProjects()
+    return multica.webProjects(pageUrl)
+  })
+  handle(Channels.multicaWebIssues, async (pageUrl?: string) => {
+    await registry.current().catch(() => null)
+    return multica.webIssues(pageUrl)
   })
   handle(Channels.multicaSyncProjects, async () => {
     await registry.current().catch(() => null)

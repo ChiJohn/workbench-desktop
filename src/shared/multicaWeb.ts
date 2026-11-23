@@ -31,17 +31,25 @@ function parseHttp(input: string): URL | null {
   }
 }
 
-/** 云端、本机，或与当前配置同源的地址，可以留在内嵌面板里。 */
+function loopbackPort(url: URL): string | null {
+  if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null
+  if (url.port) return url.port
+  return url.protocol === 'https:' ? '443' : '80'
+}
+
+/** 云端、配置的 Multica 本机端口，或与当前配置同源的地址，可以留在内嵌面板里。其它本机端口留给外部浏览器。 */
 export function isEmbeddableMulticaUrl(input: string, base?: string | null): boolean {
   const url = parseHttp(input)
   if (!url) return false
   if (CLOUD_HOSTS.has(url.hostname)) return true
-  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return true
-  try {
-    return url.origin === new URL(normalizeMulticaWebUrl(base)).origin
-  } catch {
-    return false
+  const home = new URL(normalizeMulticaWebUrl(base))
+  const port = loopbackPort(url)
+  if (port) {
+    const homePort = loopbackPort(home)
+    const defaultPort = loopbackPort(new URL(DEFAULT_MULTICA_WEB_URL))
+    return port === homePort || port === defaultPort
   }
+  return url.origin === home.origin
 }
 
 const PROJECT_PATH = /^\/([^/]+)\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i
@@ -67,6 +75,16 @@ export function multicaProjectIdFromUrl(input: string): string | null {
   const url = parseHttp(input)
   if (!url || !isEmbeddableMulticaUrl(input)) return null
   return url.pathname.match(PROJECT_PATH)?.[2] ?? null
+}
+
+/**
+ * 选中工作台仓库时要打开的项目页。
+ * 当前正在看某条任务时返回 null，避免把任务页换成项目页。
+ */
+export function multicaProjectLinkUrl(currentUrl: string | null | undefined, projectPage: string): string | null {
+  if (currentUrl && multicaIssueKeyFromUrl(currentUrl)) return null
+  if (currentUrl === projectPage) return null
+  return projectPage
 }
 
 /** 某条任务在内嵌面板里的地址。 */

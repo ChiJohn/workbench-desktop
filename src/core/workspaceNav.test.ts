@@ -64,9 +64,9 @@ describe('workspace navigation', () => {
     expect(focusProject({ ...base, settingsOpen: true }, 'repo-b').settingsOpen).toBe(false)
   })
 
-  it('collapses the workspace when the selected project is clicked again', () => {
+  it('keeps the workspace when the selected project is clicked again', () => {
     const open = openWorkspace(base, 'multica')
-    expect(clickProject(open, 'repo-a')).toEqual(base)
+    expect(clickProject(open, 'repo-a')).toEqual(open)
   })
 
   it('keeps the workspace when a different project is clicked', () => {
@@ -74,9 +74,9 @@ describe('workspace navigation', () => {
     expect(clickProject(open, 'repo-b')).toEqual({ projectId: 'repo-b', workspace: 'multica', settingsOpen: false })
   })
 
-  it('returns to the full project when the selected project is clicked under settings', () => {
+  it('closes settings and keeps the workspace when the selected project is clicked', () => {
     const covered = { projectId: 'repo-a', workspace: 'tasks' as const, settingsOpen: true }
-    expect(clickProject(covered, 'repo-a')).toEqual(base)
+    expect(clickProject(covered, 'repo-a')).toEqual({ ...covered, settingsOpen: false })
   })
 
   it('leaves the nav alone when the selected project is clicked with nothing else open', () => {

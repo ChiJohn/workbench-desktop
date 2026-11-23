@@ -60,7 +60,7 @@ export function DispatchDialog({ item, initialDescription, repoId, overview, pre
       await qc.invalidateQueries({ queryKey: qk.prefs })
       await refreshMultica(qc, false)
       onClose()
-      openIssue(r.issue.identifier)
+      openIssue(r.issue.identifier, r.issue.url)
     } catch (e) {
       toast.error(e, '派单失败')
       setBusy(false)
