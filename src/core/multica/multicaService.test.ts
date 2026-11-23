@@ -39,12 +39,13 @@ interface Call {
   workspaceId?: string
   cwd?: string
   body?: string
+  profile?: string
 }
 
 function fakeCli(routes: Record<string, (args: string[]) => unknown>) {
   const calls: Call[] = []
   const cli: MulticaCliLike = {
-    async json<T>(args: string[], opts: { workspaceId?: string; cwd?: string } = {}) {
+    async json<T>(args: string[], opts: { workspaceId?: string; cwd?: string; profile?: string } = {}) {
       calls.push({ args, ...opts, body: opts.cwd ? lastBody : undefined })
       const key = Object.keys(routes).find((k) => args.join(' ').startsWith(k))
       if (!key) throw new Error(`unexpected call: ${args.join(' ')}`)
@@ -152,6 +153,24 @@ describe('MulticaService.issue', () => {
     expect(d.comments.map((c) => `${c.authorName}:${c.content}`)).toEqual(['成员:开工', '前端开发:第一次交付', '前端开发:最终结论'])
     expect(d.conclusion).toBe('最终结论')
     expect(d.issue.identifier).toBe('JINB-3')
+  })
+
+  it('reads the issue from the server that is showing the page', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'issue get': () => issue(3, 'in_review'),
+      'issue comment list': () => []
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : undefined)
+    })
+    const detail = await s.issue('JINB-3', 'http://localhost:3000/jinbi/issues/JINB-3')
+    expect(detail.issue.repoId).toBe(REPOS[0].id)
+    const got = f.calls.find((call) => call.args[0] === 'issue' && call.args[1] === 'get')
+    expect(got?.profile).toBe('local')
+    expect(got?.workspaceId).toBe('w1')
   })
 })
 
@@ -305,6 +324,15 @@ describe('MulticaService.syncProjects', () => {
     const create = f.calls.find((c) => c.args[1] === 'create')
     expect(create?.workspaceId).toBe('w1')
     expect(create?.args).toEqual(['project', 'create', '--title', '驴充充小程序', '--description', '代码仓库目录：D:\\job\\code\\lvcc'])
+  })
+
+  it('reads projects from the profile that serves the embedded page', async () => {
+    const f = fakeCli(baseRoutes())
+    const s = new MulticaService(f.cli, { repos: () => REPOS, prefs: () => ({}), webProfile: () => 'local' })
+    const page = await s.webProjects()
+    expect(page.slug).toBe('jinbi')
+    expect(page.projects.find((item) => item.id === 'p1')?.repoId).toBe(REPOS[0].id)
+    expect(f.calls.filter((call) => call.args[0] === 'project' || call.args[0] === 'workspace').every((call) => call.profile === 'local')).toBe(true)
   })
 })
 

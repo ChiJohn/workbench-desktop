@@ -12,8 +12,6 @@ const STORAGE_KEY = 'wb.toolbarOrder'
 interface Props {
   projects: Project[]
   taskCount?: number
-  /** 审核中的 multica 任务数 */
-  reviewCount?: number
 }
 
 function loadOrder(): ToolbarId[] {
@@ -24,7 +22,7 @@ function loadOrder(): ToolbarId[] {
   }
 }
 
-export function Toolbar({ projects, taskCount, reviewCount }: Props) {
+export function Toolbar({ projects, taskCount }: Props) {
   const qc = useQueryClient()
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
@@ -96,18 +94,6 @@ export function Toolbar({ projects, taskCount, reviewCount }: Props) {
         <button key={id} {...drag} className={`${navClass('tasks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('tasks'))}>
           任务
           {taskCount !== undefined && taskCount > 0 && <span className="count-badge">{taskCount}</span>}
-        </button>
-      )
-    }
-    if (id === 'agents') {
-      return (
-        <button key={id} {...drag} className={`${navClass('agents')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('agents'))}>
-          智能体
-          {reviewCount !== undefined && reviewCount > 0 && (
-            <span className="count-badge" title="审核中">
-              {reviewCount}
-            </span>
-          )}
         </button>
       )
     }

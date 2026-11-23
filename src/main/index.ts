@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
 import { join } from 'node:path'
 import { Events } from '../shared/ipc'
-import { isEmbeddableMulticaUrl, multicaPanelUrl } from '../shared/multicaWeb'
+import { isEmbeddableMulticaUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
 import type { ReportKind, TapdItem } from '../shared/types'
 import { HotkeyManager } from './hotkey'
@@ -60,6 +60,14 @@ function createWindow(): BrowserWindow {
     const panel = multicaPanelUrl(url, multicaWebUrl())
     if (panel) window.webContents.send(Events.multicaOpen, panel)
   })
+  const followMulticaPage = (url: string, isMainFrame: boolean) => {
+    if (isMainFrame || !isMulticaAppPage(url)) return
+    const projectId = multicaProjectIdFromUrl(url)
+    if (projectId) window.webContents.send(Events.multicaProject, projectId)
+    window.webContents.send(Events.multicaIssue, multicaIssueKeyFromUrl(url))
+  }
+  window.webContents.on('did-frame-navigate', (_event, url, _code, _text, isMainFrame) => followMulticaPage(url, isMainFrame))
+  window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => followMulticaPage(url, isMainFrame))
   if (!app.isPackaged) {
     window.webContents.on('before-input-event', (_e, input) => {
       if (input.type === 'keyDown' && input.key === 'F12') window.webContents.toggleDevTools()

@@ -33,6 +33,22 @@ export function descriptionWithRepoPath(description: string | null | undefined, 
   return trimmed ? `${trimmed}\n\n${line}` : line
 }
 
+const LINK_RANK = { manual: 0, path: 1, name: 2 }
+
+/** 一个仓库对上多个 Multica 项目时，保留手工、路径、同名，同档取 id 较小的。 */
+export function pickLinkedMulticaProject<T extends { id: string; repoId: string | null; matchedBy: 'manual' | 'path' | 'name' | null }>(
+  projects: T[],
+  repoId: string
+): T | null {
+  const linked = projects.filter((project) => project.repoId === repoId)
+  linked.sort((a, b) => {
+    const left = LINK_RANK[a.matchedBy ?? 'name']
+    const right = LINK_RANK[b.matchedBy ?? 'name']
+    return left - right || a.id.localeCompare(b.id)
+  })
+  return linked[0] ?? null
+}
+
 function syncTitle(repo: RepoRef): string {
   return vaultFolderName(repo.obsidianLink) || repo.name?.trim() || repo.repoPath
 }

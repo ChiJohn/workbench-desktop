@@ -549,10 +549,17 @@ h2 {
 }
 
 .multica-web-url {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.multica-web-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 
 .multica-web-page iframe {
@@ -561,6 +568,17 @@ h2 {
   min-height: 0;
   border: 0;
   background: #fff;
+}
+
+.multica-web-body .task-detail {
+  position: static;
+  flex: none;
+  width: min(420px, 42%);
+  max-height: none;
+  align-self: stretch;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+  box-shadow: none;
 }
 
 .page {

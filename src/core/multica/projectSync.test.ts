@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planProjectSync } from './projectSync'
+import { pickLinkedMulticaProject, planProjectSync } from './projectSync'
 
 const admin = {
   id: 'd:\\job\\code\\lvcc-manage-admin',
@@ -54,6 +54,17 @@ describe('planProjectSync', () => {
   it('skips a repo whose directory is missing', () => {
     const plan = planProjectSync([], [{ ...mini, available: false }], {})
     expect(plan).toMatchObject({ create: [], update: [], unchanged: 0, unavailable: 1 })
+  })
+
+  it('keeps the path match when the titles differ', () => {
+    const picked = pickLinkedMulticaProject(
+      [
+        { id: 'b', repoId: mini.id, matchedBy: 'name' as const },
+        { id: 'a', repoId: mini.id, matchedBy: 'path' as const }
+      ],
+      mini.id
+    )
+    expect(picked?.id).toBe('a')
   })
 
   it('does not attach one multica project to two repos', () => {

@@ -3,7 +3,12 @@ import {
   CLOUD_MULTICA_WEB_URL,
   DEFAULT_MULTICA_WEB_URL,
   isEmbeddableMulticaUrl,
+  isMulticaAppPage,
+  multicaIssueKeyFromUrl,
+  multicaIssuePage,
   multicaPanelUrl,
+  multicaProjectIdFromUrl,
+  multicaProjectPage,
   normalizeMulticaWebUrl
 } from '../../shared/multicaWeb'
 
@@ -37,6 +42,33 @@ describe('multica web url', () => {
   it('leaves other sites outside the panel', () => {
     expect(multicaPanelUrl('https://www.tapd.cn/123', DEFAULT_MULTICA_WEB_URL)).toBeNull()
     expect(isEmbeddableMulticaUrl('https://example.com', DEFAULT_MULTICA_WEB_URL)).toBe(false)
+  })
+
+  it('builds a project page on the configured origin', () => {
+    expect(multicaProjectPage('http://localhost:3000', '57b63fad-3b9a-4af7-b7a7-401c37c9fef6', 'jinbi')).toBe(
+      'http://localhost:3000/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6'
+    )
+    expect(multicaProjectPage('https://multica.ai/jinbi/issues', '57b63fad-3b9a-4af7-b7a7-401c37c9fef6')).toBe(
+      'https://multica.ai/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6'
+    )
+  })
+
+  it('builds an issue page and reads the identifier back', () => {
+    expect(multicaIssuePage('http://localhost:3000', 'JINB-1', 'jinbi')).toBe('http://localhost:3000/jinbi/issues/JINB-1')
+    expect(multicaIssueKeyFromUrl('http://localhost:3000/jinbi/issues/JINB-1')).toBe('JINB-1')
+    expect(multicaIssueKeyFromUrl('http://localhost:3000/jinbi/issues/JINB-1?tab=comments')).toBe('JINB-1')
+    expect(multicaIssueKeyFromUrl('http://localhost:3000/jinbi/issues')).toBeNull()
+    expect(multicaIssueKeyFromUrl('https://example.com/jinbi/issues/JINB-1')).toBeNull()
+    expect(isMulticaAppPage('http://localhost:3000/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6')).toBe(true)
+    expect(isMulticaAppPage('http://localhost:3000/_next/static/chunks/app.js')).toBe(false)
+  })
+
+  it('reads a project id only from a project page', () => {
+    expect(multicaProjectIdFromUrl('http://localhost:3000/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6')).toBe(
+      '57b63fad-3b9a-4af7-b7a7-401c37c9fef6'
+    )
+    expect(multicaProjectIdFromUrl('http://localhost:3000/jinbi/issues')).toBeNull()
+    expect(multicaProjectIdFromUrl('https://example.com/jinbi/projects/57b63fad-3b9a-4af7-b7a7-401c37c9fef6')).toBeNull()
   })
 
   it('embeds cloud, localhost, and the configured origin', () => {

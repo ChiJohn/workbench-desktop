@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import type { RegistryResult, ReleaseJob, ShellOutputEvent } from '../../shared/types'
+import type { MulticaWebProjects, RegistryResult, ReleaseJob, ShellOutputEvent } from '../../shared/types'
 import { extractLocalUrl } from '../../core/runner/localUrl'
 import { api, unwrap } from './api'
 import { formatBytes } from './format'
@@ -12,6 +12,7 @@ import { useRuns } from './stores/runs'
 import { useShells } from './stores/shells'
 import { toast } from './stores/toast'
 import { useUi } from './stores/ui'
+import { skipNextProjectLink } from './useMulticaProjectLink'
 import { ensureTerminal, writeTerminal } from './terminals'
 
 function onReleaseFinished(qc: QueryClient, job: ReleaseJob): void {
@@ -102,6 +103,19 @@ export function useGlobalEvents(): void {
       api.on.reportProgress((text) => useReport.getState().setProgress(text)),
       api.on.knowledgeProgress((text) => useKnowledge.getState().setProgress(text)),
       api.on.multicaOpen((url) => useUi.getState().openMultica(url)),
+      api.on.multicaProject((projectId) => {
+        const web = qc.getQueryData<MulticaWebProjects>(qk.multicaWeb)
+        const repoId = web?.projects.find((project) => project.id === projectId)?.repoId
+        if (!repoId || useUi.getState().projectId === repoId) return
+        const repo = qc.getQueryData<RegistryResult>(qk.registry)?.projects.find((project) => project.id === repoId)
+        if (!repo?.available) return
+        skipNextProjectLink()
+        useUi.getState().focusProject(repoId)
+      }),
+      api.on.multicaIssue((identifier) => {
+        if (useUi.getState().issueId === identifier) return
+        useUi.getState().setIssueId(identifier)
+      }),
       api.on.reportOpen((kind) => {
         useReport.getState().open(kind)
         useUi.getState().openWorkspace('reports')

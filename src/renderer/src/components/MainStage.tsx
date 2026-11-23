@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { StatusMap } from '../../../shared/ipc'
-import type { CnbSummaryItem, MulticaOverview, Prefs, Project, RegistryResult, TapdBoard, TapdStatus } from '../../../shared/types'
+import type { CnbSummaryItem, Prefs, Project, RegistryResult, TapdBoard, TapdStatus } from '../../../shared/types'
 import {
   COMPACT_PANE,
   DEFAULT_WORKSPACE_SPLIT,
@@ -13,7 +13,6 @@ import {
   type WorkspaceId
 } from '../../../shared/workspaceNav'
 import { useUi } from '../stores/ui'
-import { AgentsPage } from './AgentsPage'
 import { BookmarksPage } from './BookmarksPage'
 import { EmptyState } from './EmptyState'
 import { KnowledgePage } from './KnowledgePage'
@@ -26,7 +25,6 @@ import { TasksPage } from './TasksPage'
 
 const ProjectPane = memo(ProjectDetail)
 const TasksPane = memo(TasksPage)
-const AgentsPane = memo(AgentsPage)
 const ReportsPane = memo(ReportsPage)
 const KnowledgePane = memo(KnowledgePage)
 const BookmarksPane = memo(BookmarksPage)
@@ -48,7 +46,6 @@ interface Props {
   apifoxStatus?: TapdStatus
   cnbStatus?: TapdStatus
   board: UseQueryResult<TapdBoard>
-  multica: UseQueryResult<MulticaOverview>
   builds?: CnbSummaryItem[]
   statusLoading: boolean
 }
@@ -65,7 +62,6 @@ export function MainStage({
   apifoxStatus,
   cnbStatus,
   board,
-  multica,
   builds,
   statusLoading
 }: Props) {
@@ -245,7 +241,6 @@ export function MainStage({
               prefs={prefs}
               tapdStatus={tapdStatus}
               board={board}
-              multica={multica}
             />
           </div>
         )}
@@ -277,8 +272,7 @@ function WorkspacePage({
   projects,
   prefs,
   tapdStatus,
-  board,
-  multica
+  board
 }: {
   id: WorkspaceId
   compact: boolean
@@ -286,10 +280,8 @@ function WorkspacePage({
   prefs?: Prefs
   tapdStatus?: TapdStatus
   board: UseQueryResult<TapdBoard>
-  multica: UseQueryResult<MulticaOverview>
 }) {
   if (id === 'tasks') return <TasksPane status={tapdStatus} board={board} projects={projects} prefs={prefs} compact={compact} />
-  if (id === 'agents') return <AgentsPane overview={multica} projects={projects} compact={compact} />
   if (id === 'multica') return <MulticaWebPage />
   if (id === 'reports') return <ReportsPane prefs={prefs} />
   if (id === 'knowledge') return <KnowledgePane projects={projects} />

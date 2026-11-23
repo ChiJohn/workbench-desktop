@@ -40,14 +40,15 @@ const api: WorkbenchApi = {
   },
   multica: {
     overview: (force) => invoke(Channels.multicaOverview, force),
-    issue: (id) => invoke(Channels.multicaIssue, id),
+    issue: (id, pageUrl) => invoke(Channels.multicaIssue, id, pageUrl),
     findByTapd: (tapdKey) => invoke(Channels.multicaFindByTapd, tapdKey),
     dispatch: (req) => invoke(Channels.multicaDispatch, req),
-    comment: (id, text) => invoke(Channels.multicaComment, id, text),
-    complete: (id, commit) => invoke(Channels.multicaComplete, id, commit),
-    backfill: (id) => invoke(Channels.multicaBackfill, id),
+    comment: (id, text, pageUrl) => invoke(Channels.multicaComment, id, text, pageUrl),
+    complete: (id, commit, pageUrl) => invoke(Channels.multicaComplete, id, commit, pageUrl),
+    backfill: (id, pageUrl) => invoke(Channels.multicaBackfill, id, pageUrl),
     launchDesktop: () => invoke(Channels.multicaLaunchDesktop),
-    syncProjects: () => invoke(Channels.multicaSyncProjects)
+    syncProjects: () => invoke(Channels.multicaSyncProjects),
+    webProjects: () => invoke(Channels.multicaWebProjects)
   },
   runner: {
     scripts: (id) => invoke(Channels.runnerScripts, id),
@@ -183,6 +184,8 @@ const api: WorkbenchApi = {
     knowledgeProgress: (cb) => subscribe(Events.knowledgeProgress, cb),
     vaultSearchOpen: (cb) => subscribe(Events.vaultSearchOpen, cb),
     multicaOpen: (cb) => subscribe<string>(Events.multicaOpen, cb),
+    multicaProject: (cb) => subscribe<string>(Events.multicaProject, cb),
+    multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),
     assistantProgress: (cb) => subscribe(Events.assistantProgress, cb),
     projectCloneProgress: (cb) => subscribe(Events.projectCloneProgress, cb)
   }

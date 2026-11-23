@@ -2,9 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { Project } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { openAppLink } from '../openLink'
 import { localTime } from '../format'
-import { qk, useMulticaIssue, usePrefs } from '../queries'
+import { qk, useMulticaIssue, useMulticaPageUrl } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { ISSUE_STATUS_LABELS } from './AgentsPage'
@@ -18,9 +17,9 @@ interface Props {
 
 export function IssuePanel({ issueId, projects, onClose }: Props) {
   const qc = useQueryClient()
-  const detail = useMulticaIssue(issueId)
+  const pageUrl = useMulticaPageUrl()
+  const detail = useMulticaIssue(issueId, pageUrl)
   const focusProject = useUi((s) => s.focusProject)
-  const prefs = usePrefs()
   const [busy, setBusy] = useState(false)
   const [descOpen, setDescOpen] = useState(false)
 
@@ -49,7 +48,7 @@ export function IssuePanel({ issueId, projects, onClose }: Props) {
   const backfill = async () => {
     setBusy(true)
     try {
-      const rel = await unwrap(api.multica.backfill(issue.id))
+      const rel = await unwrap(api.multica.backfill(issue.id, pageUrl))
       toast.success('任务卡已回填', rel)
       await qc.invalidateQueries({ queryKey: qk.multicaIssue(issue.id) })
     } catch (e) {
@@ -91,9 +90,6 @@ export function IssuePanel({ issueId, projects, onClose }: Props) {
       </dl>
 
       <div className="button-row wrap">
-        <button className="btn" onClick={() => void openAppLink(issue.url, prefs.data?.multica?.webUrl)}>
-          在 multica 打开
-        </button>
         <button className="btn" disabled={!repo} onClick={() => repo && focusProject(repo.id)}>
           去仓库
         </button>
@@ -115,7 +111,7 @@ export function IssuePanel({ issueId, projects, onClose }: Props) {
 
       {issue.status === 'in_review' &&
         (repo ? (
-          <ReviewSection issue={issue} repo={repo} />
+          <ReviewSection issue={issue} repo={repo} pageUrl={pageUrl} />
         ) : (
           <p className="hint">任务没有对应仓库，无法在这里审查；可以去设置里映射 multica 项目。</p>
         ))}

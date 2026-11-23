@@ -6,7 +6,6 @@ describe('toolbar order', () => {
     expect(normalizeToolbarOrder(['settings', 'nope', 'settings', 'tasks'])).toEqual([
       'settings',
       'tasks',
-      'agents',
       'multica',
       'reports',
       'knowledge',

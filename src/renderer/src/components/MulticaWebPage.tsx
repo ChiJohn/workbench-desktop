@@ -1,6 +1,7 @@
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
-import { usePrefs } from '../queries'
+import { useRegistry, usePrefs } from '../queries'
 import { useUi } from '../stores/ui'
+import { IssuePanel } from './IssuePanel'
 
 function localWebUrl(configured?: string | null): string {
   const home = normalizeMulticaWebUrl(configured)
@@ -23,7 +24,11 @@ export function MulticaWebPage() {
   const url = useUi((s) => s.multicaUrl) || configured
   const nav = useUi((s) => s.multicaNav)
   const openMultica = useUi((s) => s.openMultica)
+  const closeWorkspace = useUi((s) => s.closeWorkspace)
   const cloud = url.startsWith('https://multica.ai') || url.startsWith('https://www.multica.ai')
+  const issueId = useUi((s) => s.issueId)
+  const setIssueId = useUi((s) => s.setIssueId)
+  const projects = useRegistry().data?.projects ?? []
 
   return (
     <div className="page multica-web-page">
@@ -37,8 +42,14 @@ export function MulticaWebPage() {
         <span className="muted mono multica-web-url" title={url}>
           {url}
         </span>
+        <button className="btn btn-small btn-ghost" type="button" onClick={() => closeWorkspace()}>
+          关闭
+        </button>
       </div>
-      <iframe key={`${nav}:${url}`} title="Multica" src={url} />
+      <div className="multica-web-body">
+        <iframe key={`${nav}:${url}`} title="Multica" src={url} />
+        {issueId && <IssuePanel key={issueId} issueId={issueId} projects={projects} onClose={() => setIssueId(null)} />}
+      </div>
     </div>
   )
 }

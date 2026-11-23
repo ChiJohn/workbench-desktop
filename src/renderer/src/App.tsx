@@ -6,15 +6,17 @@ import { StickyNote } from './components/StickyNote'
 import { AssistantDock } from './components/AssistantDock'
 import { Toasts } from './components/Toasts'
 import { Toolbar } from './components/Toolbar'
-import { useApifoxStatus, useCnbStatus, useCnbSummary, useMulticaOverview, usePrefs, useRegistry, useStatusAll, useTapdBoard, useTapdStatus } from './queries'
+import { useApifoxStatus, useCnbStatus, useCnbSummary, usePrefs, useRegistry, useStatusAll, useTapdBoard, useTapdStatus } from './queries'
 import { DepositDialog } from './components/DepositDialog'
 import { CommandPalette } from './components/CommandPalette'
 import { VaultSearchDialog } from './components/VaultSearchDialog'
 import { useUi } from './stores/ui'
 import { useGlobalEvents } from './useGlobalEvents'
+import { useMulticaProjectLink } from './useMulticaProjectLink'
 
 export function App() {
   useGlobalEvents()
+  useMulticaProjectLink()
   const logOpen = useUi((s) => s.logOpen)
   const logDock = useUi((s) => s.logDock)
   const registry = useRegistry()
@@ -26,12 +28,10 @@ export function App() {
   const board = useTapdBoard(Boolean(tapdStatus.data?.hasToken))
   const projects = registry.data?.projects ?? []
   const status = useStatusAll(projects.length > 0)
-  const multica = useMulticaOverview()
-  const reviewCount = multica.data?.issues.filter((i) => i.status === 'in_review').length
 
   return (
     <div className={`app dock-${logDock}${logOpen ? ' log-open' : ''}`}>
-      <Toolbar projects={projects} taskCount={board.data?.items.length} reviewCount={reviewCount} />
+      <Toolbar projects={projects} taskCount={board.data?.items.length} />
       <ProjectList projects={projects} status={status.data} prefs={prefs.data} />
       <MainStage
         projects={projects}
@@ -45,7 +45,6 @@ export function App() {
         apifoxStatus={apifoxStatus.data}
         cnbStatus={cnbStatus.data}
         board={board}
-        multica={multica}
         builds={cnbStatus.data?.hasToken ? cnbSummary.data : undefined}
         statusLoading={status.isFetching}
       />

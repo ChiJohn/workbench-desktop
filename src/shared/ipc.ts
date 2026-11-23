@@ -8,6 +8,7 @@ import type {
   MulticaIssueDetail,
   MulticaOverview,
   MulticaProjectSyncResult,
+  MulticaWebProjects,
   OpenerKind,
   Prefs,
   PrefsPatch,
@@ -153,6 +154,7 @@ export const Channels = {
   multicaBackfill: 'multica.backfill',
   multicaLaunchDesktop: 'multica.launchDesktop',
   multicaSyncProjects: 'multica.syncProjects',
+  multicaWebProjects: 'multica.webProjects',
   reportCollect: 'report.collect',
   reportGenerate: 'report.generate',
   reportCancel: 'report.cancel',
@@ -203,6 +205,8 @@ export const Events = {
   knowledgeProgress: 'knowledge:progress',
   vaultSearchOpen: 'vaultSearch:open',
   multicaOpen: 'multica:open',
+  multicaProject: 'multica:project',
+  multicaIssue: 'multica:issue',
   assistantProgress: 'assistant:progress',
   projectCloneProgress: 'project:cloneProgress'
 } as const
@@ -247,16 +251,19 @@ export interface WorkbenchApi {
   multica: {
     /** force 时清空元数据缓存 */
     overview(force?: boolean): Promise<Result<MulticaOverview>>
-    issue(id: string): Promise<Result<MulticaIssueDetail>>
+    /** pageUrl 决定读哪一台 Multica，和内嵌页面保持同一套任务 */
+    issue(id: string, pageUrl?: string): Promise<Result<MulticaIssueDetail>>
     findByTapd(tapdKey: string): Promise<Result<MulticaIssue | null>>
     dispatch(req: MulticaDispatchRequest): Promise<Result<MulticaDispatchResult>>
-    comment(id: string, text: string): Promise<Result<null>>
-    complete(id: string, commit: MulticaCommitRequest | null): Promise<Result<MulticaCompleteResult>>
+    comment(id: string, text: string, pageUrl?: string): Promise<Result<null>>
+    complete(id: string, commit: MulticaCommitRequest | null, pageUrl?: string): Promise<Result<MulticaCompleteResult>>
     /** 返回任务卡的 vault 相对路径 */
-    backfill(id: string): Promise<Result<string>>
+    backfill(id: string, pageUrl?: string): Promise<Result<string>>
     launchDesktop(): Promise<Result<null>>
     /** 把工作台仓库同步到当前 multica 工作区 */
     syncProjects(): Promise<Result<MulticaProjectSyncResult>>
+    /** 内嵌页面所在服务上的项目，和面板地址同一套 id */
+    webProjects(): Promise<Result<MulticaWebProjects>>
   }
   runner: {
     scripts(projectId: string): Promise<Result<ScriptsInfo>>
@@ -412,6 +419,10 @@ export interface WorkbenchApi {
     vaultSearchOpen(cb: () => void): Unsubscribe
     /** 新窗口或主框架要打开 Multica 时，改到内嵌面板 */
     multicaOpen(cb: (url: string) => void): Unsubscribe
+    /** 内嵌页面打开了某个 Multica 项目 */
+    multicaProject(cb: (projectId: string) => void): Unsubscribe
+    /** 内嵌页面打开或离开某条任务。离开时为 null */
+    multicaIssue(cb: (identifier: string | null) => void): Unsubscribe
     assistantProgress(cb: (text: string) => void): Unsubscribe
     projectCloneProgress(cb: (progress: CloneProgress) => void): Unsubscribe
   }

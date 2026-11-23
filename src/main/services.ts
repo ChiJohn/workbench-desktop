@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { GitService } from '../core/git/gitService'
 import { LauncherService } from '../core/launcher/launcherService'
 import { MulticaCli, resolveCliPath, resolveProfile } from '../core/multica/multicaCli'
+import { profileForWebUrl, readMulticaProfiles } from '../core/multica/webProfile'
 import { MulticaService } from '../core/multica/multicaService'
 import { PrefsStore } from '../core/prefs/prefsStore'
 import { RegistryService } from '../core/registry/registryService'
@@ -63,7 +64,13 @@ export function createServices(): Services {
   })
   const multica = new MulticaService(multicaCli, {
     repos: () => registry.cachedProjects(),
-    prefs: () => prefs.get().multica ?? {}
+    prefs: () => prefs.get().multica ?? {},
+    webProfile: (pageUrl?: string) =>
+      profileForWebUrl(
+        pageUrl ?? prefs.get().multica?.webUrl,
+        readMulticaProfiles(process.env),
+        resolveProfile({ configured: prefs.get().multica?.profile, env: process.env })
+      )
   })
   return {
     prefs,

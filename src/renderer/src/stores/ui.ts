@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ReportKind } from '../../../shared/types'
+import { multicaIssueKeyFromUrl } from '../../../shared/multicaWeb'
 import {
   clearProject,
   clickProject,
@@ -32,7 +33,7 @@ interface UiState {
   logTab: { kind: 'run' | 'shell'; id: string } | null
   /** 任务页选中的单子 key */
   taskKey: string | null
-  /** 智能体页选中的 multica issue id */
+  /** 内嵌 Multica 当前打开的任务编号，例如 JINB-1 */
   issueId: string | null
   /** 内嵌 Multica 当前要打开的地址。空则用设置里的网页地址 */
   multicaUrl: string | null
@@ -55,8 +56,8 @@ interface UiState {
   setLogTab(tab: { kind: 'run' | 'shell'; id: string } | null): void
   setTaskKey(key: string | null): void
   setIssueId(id: string | null): void
-  /** 打开智能体工作区并选中 issue，当前项目保持不动 */
-  openIssue(id: string): void
+  /** 打开内嵌 Multica 的这条任务，并带上审查侧栏 */
+  openIssue(identifier: string, url?: string): void
   /** 打开内嵌 Multica。传入地址时打开该页，否则保留当前页 */
   openMultica(url?: string): void
   /** 任务完成后待沉淀的任务卡 */
@@ -161,11 +162,17 @@ export const useUi = create<UiState>((set) => ({
   setLogTab: (logTab) => set({ logTab }),
   setTaskKey: (taskKey) => set({ taskKey }),
   setIssueId: (issueId) => set({ issueId }),
-  openIssue: (issueId) => set((state) => ({ ...openWorkspace(navOf(state), 'agents'), issueId })),
+  openIssue: (identifier, url) =>
+    set((state) => ({
+      ...openWorkspace(navOf(state), 'multica'),
+      issueId: identifier,
+      ...(url ? { multicaUrl: url } : {}),
+      multicaNav: state.multicaNav + 1
+    })),
   openMultica: (url) =>
     set((state) => ({
       ...openWorkspace(navOf(state), 'multica'),
-      ...(url ? { multicaUrl: url } : {}),
+      ...(url ? { multicaUrl: url, issueId: multicaIssueKeyFromUrl(url) } : {}),
       multicaNav: state.multicaNav + 1
     })),
   deposit: null,

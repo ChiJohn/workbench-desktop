@@ -2,9 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { MulticaOverview, Prefs, TodoItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshMultica, useMulticaOverview, useRegistry } from '../queries'
+import { qk, refreshMultica, useMulticaOverview, useOpenMulticaIssue, useRegistry } from '../queries'
 import { toast } from '../stores/toast'
-import { useUi } from '../stores/ui'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 
 const DEFAULT_AGENT = '前端开发'
@@ -12,7 +11,7 @@ const DEFAULT_AGENT = '前端开发'
 export function TodoPanel({ prefs }: { prefs?: Prefs }) {
   const overview = useMulticaOverview()
   const registry = useRegistry()
-  const openIssue = useUi((s) => s.openIssue)
+  const openIssue = useOpenMulticaIssue()
   const [items, setItems] = useState<TodoItem[]>([])
   const [draft, setDraft] = useState('')
   const [dispatching, setDispatching] = useState<TodoItem | null>(null)
@@ -65,8 +64,7 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
               <button
                 className="btn btn-small btn-ghost"
                 onClick={() => {
-                  const found = overview.data?.issues.find((i) => i.identifier === item.issue)
-                  openIssue(found?.id ?? item.issue!)
+                  openIssue(item.issue!)
                 }}
               >
                 {item.issue}

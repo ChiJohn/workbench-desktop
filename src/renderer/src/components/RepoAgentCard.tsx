@@ -1,5 +1,6 @@
 import type { Project } from '../../../shared/types'
-import { useMulticaOverview } from '../queries'
+import { multicaProjectPage } from '../../../shared/multicaWeb'
+import { useMulticaOverview, useMulticaWebProjects, useOpenMulticaIssue, usePrefs } from '../queries'
 import { useUi } from '../stores/ui'
 import { ISSUE_STATUS_LABELS, IssueRow } from './AgentsPage'
 import { CollapsibleCard } from './CollapsibleCard'
@@ -8,7 +9,10 @@ const STATUS_ORDER = ['in_review', 'in_progress', 'blocked', 'todo', 'backlog']
 
 export function RepoAgentCard({ project }: { project: Project }) {
   const overview = useMulticaOverview()
-  const openIssue = useUi((s) => s.openIssue)
+  const web = useMulticaWebProjects()
+  const prefs = usePrefs()
+  const openIssue = useOpenMulticaIssue()
+  const openMultica = useUi((s) => s.openMultica)
   const openSettings = useUi((s) => s.openSettings)
 
   const linked = overview.data ? overview.data.projects.filter((p) => p.repoId === project.id) : []
@@ -34,12 +38,27 @@ export function RepoAgentCard({ project }: { project: Project }) {
     }
     return (
       <>
-        <p className="muted">{linked.map((p) => p.title).join('、')}</p>
+        <p className="muted">
+          {(web.data ? web.data.projects.filter((p) => p.repoId === project.id) : linked).map((p) =>
+            web.data ? (
+              <button
+                key={p.id}
+                className="btn btn-small btn-ghost"
+                type="button"
+                onClick={() => openMultica(multicaProjectPage(prefs.data?.multica?.webUrl, p.id, web.data?.slug))}
+              >
+                {p.title}
+              </button>
+            ) : (
+              <span key={p.id}>{p.title}</span>
+            )
+          )}
+        </p>
         {issues.length === 0 && <p className="muted">没有未完成的任务。</p>}
         {issues.map((i) => (
           <div key={i.id} className="repo-issue">
             <span className={`issue-status status-${i.status}`}>{ISSUE_STATUS_LABELS[i.status] ?? i.status}</span>
-            <IssueRow issue={i} onClick={() => openIssue(i.id)} />
+            <IssueRow issue={i} onClick={() => openIssue(i.identifier)} />
           </div>
         ))}
       </>

@@ -44,6 +44,53 @@ export function isEmbeddableMulticaUrl(input: string, base?: string | null): boo
   }
 }
 
+const PROJECT_PATH = /^\/([^/]+)\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i
+const ISSUE_PATH = /^\/[^/]+\/issues\/([A-Za-z][A-Za-z0-9._-]*)(?:\/.*)?$/
+
+/** 配置地址里的工作区短名；只有根地址时用调用方给出的短名。 */
+export function multicaWorkspaceSlug(base: string | null | undefined, fallback = 'jinbi'): string {
+  const path = new URL(normalizeMulticaWebUrl(base)).pathname
+  const slug = path.split('/').filter(Boolean)[0]
+  if (!slug || slug === 'projects' || slug === 'issues') return fallback
+  return slug
+}
+
+/** 某个 Multica 项目在内嵌面板里的地址。 */
+export function multicaProjectPage(base: string | null | undefined, projectId: string, slug?: string): string {
+  const home = normalizeMulticaWebUrl(base)
+  const workspace = slug || multicaWorkspaceSlug(home)
+  return `${new URL(home).origin}/${workspace}/projects/${projectId}`
+}
+
+/** 从项目页地址取出 Multica 项目 id。其他页面返回 null。 */
+export function multicaProjectIdFromUrl(input: string): string | null {
+  const url = parseHttp(input)
+  if (!url || !isEmbeddableMulticaUrl(input)) return null
+  return url.pathname.match(PROJECT_PATH)?.[2] ?? null
+}
+
+/** 某条任务在内嵌面板里的地址。 */
+export function multicaIssuePage(base: string | null | undefined, identifier: string, slug?: string): string {
+  const home = normalizeMulticaWebUrl(base)
+  const workspace = slug || multicaWorkspaceSlug(home)
+  return `${new URL(home).origin}/${workspace}/issues/${identifier}`
+}
+
+/** 从任务页地址取出编号，例如 JINB-1。列表和其他页面返回 null。 */
+export function multicaIssueKeyFromUrl(input: string): string | null {
+  const url = parseHttp(input)
+  if (!url || !isEmbeddableMulticaUrl(input)) return null
+  return url.pathname.match(ISSUE_PATH)?.[1] ?? null
+}
+
+/** 工作区首页、任务列表、任务页、项目页。静态资源和更深的地址不算，避免子框架把侧栏关掉。 */
+export function isMulticaAppPage(input: string): boolean {
+  const url = parseHttp(input)
+  if (!url || !isEmbeddableMulticaUrl(input)) return false
+  if (url.pathname.includes('.')) return false
+  return url.pathname.split('/').filter(Boolean).length <= 3
+}
+
 /**
  * 把一次跳转落到配置的 Multica 上。
  * 问题链接只替换来源，保留路径；不是 Multica 的链接返回 null。

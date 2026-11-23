@@ -8,6 +8,7 @@ import type {
   MulticaOverview,
   MulticaPrefs,
   MulticaProjectSyncResult,
+  MulticaWebProjects,
   MulticaProject,
   MulticaRuntime,
   MulticaWorkspace,
@@ -54,7 +55,7 @@ function summaryOf(text: string): string | null {
 }
 
 export interface MulticaCliLike {
-  json<T>(args: string[], opts?: { workspaceId?: string; cwd?: string }): Promise<T>
+  json<T>(args: string[], opts?: { workspaceId?: string; cwd?: string; profile?: string }): Promise<T>
   withTempFile<T>(content: string, fn: (name: string, cwd: string) => Promise<T>): Promise<T>
 }
 
@@ -95,6 +96,8 @@ export interface MulticaServiceDeps {
   repos: () => RepoRef[]
   prefs: () => MulticaPrefs
   now?: () => number
+  /** 内嵌页面所在的 Multica profile。传入页面地址时按那一页判断，缺省沿用 CLI 默认 profile。 */
+  webProfile?: (pageUrl?: string) => string | undefined
 }
 
 export function dispatchDescription(input: { repoPath: string | null; kind: TapdKind; url: string; body: string }): string {
@@ -145,13 +148,11 @@ export class MulticaService {
     }
   }
 
-  async issue(id: string): Promise<Omit<MulticaIssueDetail, 'card'>> {
-    const meta = await this.loadMeta()
-    const ctx = this.context(meta)
-    const wsId = meta.workspace.id
+  async issue(id: string, pageUrl?: string): Promise<Omit<MulticaIssueDetail, 'card'>> {
+    const { opts, ctx } = await this.scope(pageUrl)
     const [raw, rawComments] = await Promise.all([
-      this.cli.json<RawIssue>(['issue', 'get', id], { workspaceId: wsId }),
-      this.cli.json<RawComment[]>(['issue', 'comment', 'list', id, '--compact'], { workspaceId: wsId })
+      this.cli.json<RawIssue>(['issue', 'get', id], opts),
+      this.cli.json<RawComment[]>(['issue', 'comment', 'list', id, '--compact'], opts)
     ])
     const comments: MulticaComment[] = [...(rawComments ?? [])]
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -168,6 +169,28 @@ export class MulticaService {
 
   async project(projectId: string): Promise<MulticaProject | null> {
     return this.context(await this.loadMeta()).projects.get(projectId) ?? null
+  }
+
+  /** 内嵌页面所在服务上的项目。本机页面不能拿云端项目 id 去打开。 */
+  async webProjects(): Promise<MulticaWebProjects> {
+    const profile = this.deps.webProfile?.()
+    const call = profile ? { profile } : {}
+    const workspaces = (await this.cli.json<MulticaWorkspace[]>(['workspace', 'list', '--full-id'], call)) ?? []
+    const wanted = this.deps.prefs().workspaceId
+    const workspace =
+      workspaces.find((item) => item.id === wanted) ??
+      workspaces.find((item) => item.slug === DEFAULT_WORKSPACE || item.name === DEFAULT_WORKSPACE) ??
+      workspaces[0]
+    if (!workspace) return { slug: DEFAULT_WORKSPACE, projects: [] }
+    const raw = (await this.cli.json<RawProject[]>(['project', 'list'], { ...call, workspaceId: workspace.id })) ?? []
+    const matches = matchProjects(raw, this.deps.repos(), this.deps.prefs().projectMap ?? {})
+    return {
+      slug: workspace.slug,
+      projects: raw.map((item) => {
+        const match = matches.get(item.id) ?? { repoId: null, matchedBy: null }
+        return { id: item.id, title: item.title, ...match }
+      })
+    }
   }
 
   /** 把工作台仓库同步到当前工作区：缺项目则新建，描述里缺仓库路径则补上。 */
@@ -255,20 +278,19 @@ export class MulticaService {
     return this.toIssue(raw, this.context(meta))
   }
 
-  async comment(id: string, text: string): Promise<void> {
-    const meta = await this.loadMeta()
-    const wsId = meta.workspace.id
-    const raw = await this.cli.json<RawIssue>(['issue', 'get', id], { workspaceId: wsId })
-    const agentName = raw.assignee_type === 'agent' && raw.assignee_id ? this.context(meta).agents.get(raw.assignee_id) : undefined
+  async comment(id: string, text: string, pageUrl?: string): Promise<void> {
+    const { opts, ctx } = await this.scope(pageUrl)
+    const raw = await this.cli.json<RawIssue>(['issue', 'get', id], opts)
+    const agentName = raw.assignee_type === 'agent' && raw.assignee_id ? ctx.agents.get(raw.assignee_id) : undefined
     const body = agentName ? `${text.trim()}\n\n[@${agentName}](mention://agent/${raw.assignee_id})` : text.trim()
     await this.cli.withTempFile(body, (name, cwd) =>
-      this.cli.json(['issue', 'comment', 'add', id, '--content-file', name], { workspaceId: wsId, cwd })
+      this.cli.json(['issue', 'comment', 'add', id, '--content-file', name], { ...opts, cwd })
     )
   }
 
-  async complete(id: string): Promise<void> {
-    const meta = await this.loadMeta()
-    await this.cli.json(['issue', 'status', id, 'done', '--no-start'], { workspaceId: meta.workspace.id })
+  async complete(id: string, pageUrl?: string): Promise<void> {
+    const { opts } = await this.scope(pageUrl)
+    await this.cli.json(['issue', 'status', id, 'done', '--no-start'], opts)
   }
 
   /** 时间段（本地日期，含首尾）内完成的 issue，按更新时间倒序，附最后一条智能体评论的第一段 */
@@ -326,6 +348,43 @@ export class MulticaService {
       rawRuntimes: rawRuntimes ?? []
     }
     return this.meta
+  }
+
+  /** 没有页面地址时用命令行默认服务。有地址时用正在显示的那一台，避免本机页面拿云端任务。 */
+  private async scope(pageUrl?: string): Promise<{ opts: { workspaceId: string; profile?: string }; ctx: Context }> {
+    if (!pageUrl) {
+      const meta = await this.loadMeta()
+      return { opts: { workspaceId: meta.workspace.id }, ctx: this.context(meta) }
+    }
+    const profile = this.deps.webProfile?.(pageUrl)
+    const call = profile ? { profile } : {}
+    const workspaces = (await this.cli.json<MulticaWorkspace[]>(['workspace', 'list', '--full-id'], call)) ?? []
+    const wanted = this.deps.prefs().workspaceId
+    const workspace =
+      workspaces.find((item) => item.id === wanted) ??
+      workspaces.find((item) => item.slug === DEFAULT_WORKSPACE || item.name === DEFAULT_WORKSPACE) ??
+      workspaces[0]
+    if (!workspace) throw new AppError('MULTICA_NO_WORKSPACE', 'multica 账号下没有工作区')
+    const opts = { ...call, workspaceId: workspace.id }
+    const [rawProjects, rawAgents] = await Promise.all([
+      this.cli.json<RawProject[]>(['project', 'list'], opts),
+      this.cli.json<RawAgent[]>(['agent', 'list'], opts)
+    ])
+    const matches = matchProjects(rawProjects ?? [], this.deps.repos(), this.deps.prefs().projectMap ?? {})
+    const projects = new Map<string, MulticaProject>(
+      (rawProjects ?? []).map((item) => {
+        const match = matches.get(item.id) ?? { repoId: null, matchedBy: null }
+        return [item.id, { id: item.id, title: item.title, ...match }]
+      })
+    )
+    return {
+      opts,
+      ctx: {
+        workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug },
+        agents: new Map((rawAgents ?? []).filter((agent) => !agent.archived_at).map((agent) => [agent.id, agent.name])),
+        projects
+      }
+    }
   }
 
   /** 项目对应依赖仓库映射和手工设置，每次现算 */

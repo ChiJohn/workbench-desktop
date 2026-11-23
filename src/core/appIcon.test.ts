@@ -17,10 +17,11 @@ describe('app icon', () => {
     expect(pixel(buf, size, 23, 8)).toEqual([250, 245, 242, 255])
   })
 
-  it('draws a lighter tile for the taskbar', () => {
+  it('draws a dark tile with white panes for the taskbar', () => {
     const size = 32
     const buf = renderAppIcon(size, 'bright')
     expect(pixel(buf, size, 8, 8)).toEqual([255, 255, 255, 255])
-    expect(pixel(buf, size, 16, 16)).toEqual([255, 212, 154, 255])
+    expect(pixel(buf, size, 16, 16)).toEqual([60, 42, 30, 255])
+    expect(pixel(buf, size, 23, 8)).toEqual([255, 255, 255, 255])
   })
 })

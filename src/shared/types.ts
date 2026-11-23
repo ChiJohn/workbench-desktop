@@ -593,6 +593,11 @@ export interface MulticaWorkspace {
   slug: string
 }
 
+export interface MulticaWebProjects {
+  slug: string
+  projects: MulticaProject[]
+}
+
 export interface MulticaOverview {
   workspace: MulticaWorkspace
   workspaces: MulticaWorkspace[]

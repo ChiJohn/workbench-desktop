@@ -33,9 +33,9 @@ describe('workspace navigation', () => {
   })
 
   it('closes settings when a workspace is opened', () => {
-    expect(openWorkspace({ ...base, settingsOpen: true, workspace: 'reports' }, 'agents')).toEqual({
+    expect(openWorkspace({ ...base, settingsOpen: true, workspace: 'reports' }, 'multica')).toEqual({
       projectId: 'repo-a',
-      workspace: 'agents',
+      workspace: 'multica',
       settingsOpen: false
     })
   })
@@ -46,7 +46,7 @@ describe('workspace navigation', () => {
   })
 
   it('switches the workspace when another toolbar button is pressed', () => {
-    expect(toggleWorkspace(openWorkspace(base, 'tasks'), 'agents').workspace).toBe('agents')
+    expect(toggleWorkspace(openWorkspace(base, 'tasks'), 'multica').workspace).toBe('multica')
   })
 
   it('reveals the workspace instead of closing it while settings covers the stage', () => {
@@ -65,13 +65,13 @@ describe('workspace navigation', () => {
   })
 
   it('collapses the workspace when the selected project is clicked again', () => {
-    const open = openWorkspace(base, 'agents')
+    const open = openWorkspace(base, 'multica')
     expect(clickProject(open, 'repo-a')).toEqual(base)
   })
 
   it('keeps the workspace when a different project is clicked', () => {
-    const open = openWorkspace(base, 'agents')
-    expect(clickProject(open, 'repo-b')).toEqual({ projectId: 'repo-b', workspace: 'agents', settingsOpen: false })
+    const open = openWorkspace(base, 'multica')
+    expect(clickProject(open, 'repo-b')).toEqual({ projectId: 'repo-b', workspace: 'multica', settingsOpen: false })
   })
 
   it('returns to the full project when the selected project is clicked under settings', () => {
@@ -119,7 +119,7 @@ describe('workspace navigation', () => {
     const open = openWorkspace(base, 'tasks')
     expect(toolbarActive(open, 'tasks')).toBe(true)
     expect(toolbarActive(open, 'overview')).toBe(false)
-    expect(toolbarActive(open, 'agents')).toBe(false)
+    expect(toolbarActive(open, 'multica')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'tasks')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'settings')).toBe(true)
     expect(toolbarActive({ projectId: null, workspace: null, settingsOpen: false }, 'overview')).toBe(true)

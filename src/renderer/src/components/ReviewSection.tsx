@@ -9,7 +9,7 @@ import { DiffView } from './DiffView'
 import { WRITER_OPTIONS } from './ReportsPage'
 import { loadCommitWriter, saveCommitWriter } from './WorktreeCard'
 
-export function ReviewSection({ issue, repo }: { issue: MulticaIssue; repo: Project }) {
+export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; repo: Project; pageUrl: string }) {
   const qc = useQueryClient()
   const changes = useGitChanges(repo.id)
   const [selected, setSelected] = useState<Set<string> | null>(null)
@@ -53,7 +53,7 @@ export function ReviewSection({ issue, repo }: { issue: MulticaIssue; repo: Proj
   const sendBack = async () => {
     setBusy(true)
     try {
-      await unwrap(api.multica.comment(issue.id, feedback))
+      await unwrap(api.multica.comment(issue.id, feedback, pageUrl))
       toast.success('已打回', issue.assigneeType === 'agent' ? `已 @${issue.assigneeName}` : undefined)
       setFeedback('')
       await afterChange()
@@ -81,7 +81,7 @@ export function ReviewSection({ issue, repo }: { issue: MulticaIssue; repo: Proj
   const complete = async (commit: MulticaCommitRequest | null) => {
     setBusy(true)
     try {
-      const r = await unwrap(api.multica.complete(issue.id, commit))
+      const r = await unwrap(api.multica.complete(issue.id, commit, pageUrl))
       toast.success(r.commit ? `已提交 ${r.commit} 并标为完成` : '已标为完成', r.card ?? undefined)
       if (r.card) useUi.getState().offerDeposit({ task: r.card, title: issue.title, project: repo.name })
       if (r.warning) toast.failure(r.warning)

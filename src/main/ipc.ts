@@ -566,9 +566,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     await registry.current().catch(() => null)
     return multica.overview(Boolean(force))
   })
-  handle(Channels.multicaIssue, async (id: string): Promise<MulticaIssueDetail> => {
+  handle(Channels.multicaIssue, async (id: string, pageUrl?: string): Promise<MulticaIssueDetail> => {
     await registry.current().catch(() => null)
-    const detail = await multica.issue(id)
+    const detail = await multica.issue(id, pageUrl)
     const vaultPath = prefs.get().vaultPath
     const tapdRef = parseTapdKey(detail.issue.tapdKey)
     const card = (await findCardBy(vaultPath, 'multica_id', detail.issue.identifier)) ?? (tapdRef ? await findCard(vaultPath, tapdRef.id) : null)
@@ -602,21 +602,21 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
     return result
   })
-  handle(Channels.multicaComment, async (id: string, text: string) => {
+  handle(Channels.multicaComment, async (id: string, text: string, pageUrl?: string) => {
     if (!text.trim()) throw new AppError('INVALID_COMMENT', '评论不能为空')
-    await multica.comment(id, text)
+    await multica.comment(id, text, pageUrl)
     return null
   })
-  handle(Channels.multicaComplete, async (id: string, commit: MulticaCommitRequest | null): Promise<MulticaCompleteResult> => {
+  handle(Channels.multicaComplete, async (id: string, commit: MulticaCommitRequest | null, pageUrl?: string): Promise<MulticaCompleteResult> => {
     await registry.current().catch(() => null)
-    const detail = await multica.issue(id)
+    const detail = await multica.issue(id, pageUrl)
     const project = await issueRepo(detail.issue.repoId)
     let hash: string | null = null
     if (commit) {
       if (!project) throw new AppError('MULTICA_NO_REPO', '任务没有对应仓库，无法提交')
       hash = await git.commitFiles(project.repoPath, commit.files, commit.message)
     }
-    await multica.complete(id)
+    await multica.complete(id, pageUrl)
     if (!project) return { card: null, commit: hash, warning: '任务没有对应仓库，未回填任务卡' }
     try {
       return { card: await backfill(detail, project), commit: hash }
@@ -624,12 +624,16 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       return { card: null, commit: hash, warning: `已标为完成，但回填任务卡失败：${e instanceof Error ? e.message : String(e)}` }
     }
   })
-  handle(Channels.multicaBackfill, async (id: string) => {
+  handle(Channels.multicaBackfill, async (id: string, pageUrl?: string) => {
     await registry.current().catch(() => null)
-    const detail = await multica.issue(id)
+    const detail = await multica.issue(id, pageUrl)
     const project = await issueRepo(detail.issue.repoId)
     if (!project) throw new AppError('MULTICA_NO_REPO', '任务没有对应仓库，请先在设置中映射 multica 项目')
     return backfill(detail, project)
+  })
+  handle(Channels.multicaWebProjects, async () => {
+    await registry.current().catch(() => null)
+    return multica.webProjects()
   })
   handle(Channels.multicaSyncProjects, async () => {
     await registry.current().catch(() => null)

@@ -2,9 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { MulticaOverview, Prefs, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshMultica } from '../queries'
+import { qk, refreshMultica, useOpenMulticaIssue } from '../queries'
 import { toast } from '../stores/toast'
-import { useUi } from '../stores/ui'
 
 const DEFAULT_AGENT = '前端开发'
 
@@ -20,7 +19,7 @@ interface Props {
 
 export function DispatchDialog({ item, initialDescription, repoId, overview, prefs, initialTitle, onClose }: Props) {
   const qc = useQueryClient()
-  const openIssue = useUi((s) => s.openIssue)
+  const openIssue = useOpenMulticaIssue()
   const { agents, projects } = overview
   const lastAgent = prefs?.multica?.lastAgentId
   const [projectId, setProjectId] = useState(() => projects.find((p) => repoId && p.repoId === repoId)?.id ?? '')
@@ -61,7 +60,7 @@ export function DispatchDialog({ item, initialDescription, repoId, overview, pre
       await qc.invalidateQueries({ queryKey: qk.prefs })
       await refreshMultica(qc, false)
       onClose()
-      openIssue(r.issue.id)
+      openIssue(r.issue.identifier)
     } catch (e) {
       toast.error(e, '派单失败')
       setBusy(false)

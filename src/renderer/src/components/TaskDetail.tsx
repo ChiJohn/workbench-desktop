@@ -4,7 +4,7 @@ import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
 import { ApiError, api, unwrap } from '../api'
 import { statusTone } from '../format'
-import { qk, refreshTapdBoard, useMulticaByTapd, useMulticaOverview, useSavePrefs, useTapdDetail } from '../queries'
+import { qk, refreshTapdBoard, useMulticaByTapd, useMulticaOverview, useOpenMulticaIssue, useSavePrefs, useTapdDetail } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
@@ -41,7 +41,7 @@ function DispatchButton({
 }) {
   const existing = useMulticaByTapd(item.key)
   const overview = useMulticaOverview()
-  const openIssue = useUi((s) => s.openIssue)
+  const openIssue = useOpenMulticaIssue()
   const draft = useUi((s) => s.dispatchDraft)
   const [open, setOpen] = useState(false)
   const [initialTitle, setInitialTitle] = useState<string | undefined>()
@@ -61,7 +61,7 @@ function DispatchButton({
 
   if (existing.data) {
     return (
-      <button className="btn" onClick={() => openIssue(existing.data!.id)}>
+      <button className="btn" onClick={() => openIssue(existing.data!.identifier)}>
         已派单 {existing.data.identifier}
       </button>
     )

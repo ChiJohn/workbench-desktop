@@ -58,8 +58,8 @@ export interface MulticaCliOptions {
 export class MulticaCli {
   constructor(private readonly opts: MulticaCliOptions) {}
 
-  async json<T>(args: string[], opts: { workspaceId?: string; cwd?: string } = {}): Promise<T> {
-    const profile = this.opts.resolveProfile()
+  async json<T>(args: string[], opts: { workspaceId?: string; cwd?: string; profile?: string } = {}): Promise<T> {
+    const profile = opts.profile ?? this.opts.resolveProfile()
     const full = [
       ...(profile ? ['--profile', profile] : []),
       ...(opts.workspaceId ? ['--workspace-id', opts.workspaceId] : []),

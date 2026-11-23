@@ -93,6 +93,9 @@ export function ProjectDetail({ project, status, prefs }: Props) {
           {repoPrefs.pinned ? '★' : '☆'}
         </button>
         <div className="header-actions">
+          <button className="btn btn-ghost" type="button" onClick={() => clearProject()}>
+            关闭
+          </button>
           <button className="btn" type="button" onClick={() => openEditor({ mode: 'edit', id: project.id })}>
             编辑
           </button>

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../shared/ipc'
+import { multicaIssuePage, normalizeMulticaWebUrl } from '../../shared/multicaWeb'
 import type { OpenerKind, PrefsPatch, Project, ReleaseRequest, ReportKind, ReportRange } from '../../shared/types'
 import { api, unwrap } from './api'
 import { useReleases } from './stores/releases'
@@ -27,7 +28,8 @@ export const qk = {
   tapdBoard: ['tapdBoard'] as const,
   tapdDetail: (key: string) => ['tapdDetail', key] as const,
   multica: ['multica'] as const,
-  multicaIssue: (id: string) => ['multicaIssue', id] as const,
+  multicaWeb: ['multicaWeb'] as const,
+  multicaIssue: (id: string, origin = '') => ['multicaIssue', id, origin] as const,
   multicaByTapd: (key: string) => ['multicaByTapd', key] as const,
   gitChanges: (id: string) => ['gitChanges', id] as const,
   gitDiff: (id: string, path: string) => ['gitDiff', id, path] as const,
@@ -46,21 +48,59 @@ export function useMulticaOverview() {
   })
 }
 
+export function useMulticaWebProjects() {
+  return useQuery({
+    queryKey: qk.multicaWeb,
+    queryFn: () => unwrap(api.multica.webProjects()),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false
+  })
+}
+
 export async function refreshMultica(qc: QueryClient, force: boolean): Promise<void> {
   try {
     qc.setQueryData(qk.multica, await unwrap(api.multica.overview(force)))
   } catch (e) {
     toast.error(e, '刷新 multica 失败')
   }
+  void qc.invalidateQueries({ queryKey: qk.multicaWeb })
 }
 
-export function useMulticaIssue(id: string | null) {
+function multicaPageOrigin(pageUrl?: string | null): string {
+  if (!pageUrl) return ''
+  try {
+    return new URL(pageUrl).origin
+  } catch {
+    return ''
+  }
+}
+
+/** 侧栏要读的那一页。还没指定地址时用设置里的网页地址。 */
+export function useMulticaPageUrl(): string {
+  const url = useUi((s) => s.multicaUrl)
+  const prefs = usePrefs()
+  return url || normalizeMulticaWebUrl(prefs.data?.multica?.webUrl)
+}
+
+export function useMulticaIssue(id: string | null, pageUrl?: string) {
+  const origin = multicaPageOrigin(pageUrl)
   return useQuery({
-    queryKey: qk.multicaIssue(id ?? ''),
-    queryFn: () => unwrap(api.multica.issue(id as string)),
+    queryKey: qk.multicaIssue(id ?? '', origin),
+    queryFn: () => unwrap(api.multica.issue(id as string, pageUrl)),
     enabled: Boolean(id),
     retry: false
   })
+}
+
+export function useOpenMulticaIssue(): (identifier: string) => void {
+  const prefs = usePrefs()
+  const web = useMulticaWebProjects()
+  const webUrl = prefs.data?.multica?.webUrl
+  const slug = web.data?.slug
+  return (identifier: string) => {
+    useUi.getState().openIssue(identifier, multicaIssuePage(webUrl, identifier, slug))
+  }
 }
 
 export function useMulticaByTapd(key: string) {

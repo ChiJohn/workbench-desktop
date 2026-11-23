@@ -1,11 +1,11 @@
-/** BGRA。标准色给托盘；任务栏用更亮的 #9ad4ff，方格用纯白 */
+/** BGRA。托盘用蓝底浅格。任务栏用深色底、白格，缩到小图标时四格才分得开。 */
 const TONES = {
   standard: {
     accent: [255, 168, 94, 255] as [number, number, number, number],
     mark: [250, 245, 242, 255] as [number, number, number, number]
   },
   bright: {
-    accent: [255, 212, 154, 255] as [number, number, number, number],
+    accent: [60, 42, 30, 255] as [number, number, number, number],
     mark: [255, 255, 255, 255] as [number, number, number, number]
   }
 }
@@ -27,7 +27,7 @@ function inPane(x: number, y: number, size: number): boolean {
   return inSpan(x) && inSpan(y)
 }
 
-/** 圆角方块上的四格工作台。托盘用 standard，任务栏用 bright */
+/** 圆角方块上的四格工作台。托盘用 standard，任务栏用 bright。 */
 export function renderAppIcon(size: number, tone: AppIconTone = 'standard'): Buffer {
   const colors = TONES[tone]
   const buf = Buffer.alloc(size * size * 4)
