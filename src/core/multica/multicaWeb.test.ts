@@ -3,6 +3,7 @@ import {
   CLOUD_MULTICA_WEB_URL,
   DEFAULT_MULTICA_WEB_URL,
   isEmbeddableMulticaUrl,
+  isExternalAuthUrl,
   isMulticaAppPage,
   multicaIssueKeyFromUrl,
   multicaIssuePage,
@@ -83,6 +84,12 @@ describe('multica web url', () => {
     expect(isEmbeddableMulticaUrl(CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL)).toBe(true)
     expect(isEmbeddableMulticaUrl('http://127.0.0.1:3000/jinbi/issues', DEFAULT_MULTICA_WEB_URL)).toBe(true)
     expect(isEmbeddableMulticaUrl('http://192.168.1.8:3000/jinbi', 'http://192.168.1.8:3000')).toBe(true)
+  })
+
+  it('recognizes the Google sign-in host', () => {
+    expect(isExternalAuthUrl('https://accounts.google.com/o/oauth2/v2/auth?client_id=1')).toBe(true)
+    expect(isExternalAuthUrl('https://multica.ai/login')).toBe(false)
+    expect(isExternalAuthUrl('http://localhost:3000/login')).toBe(false)
   })
 
   it('leaves other localhost ports for the external browser', () => {

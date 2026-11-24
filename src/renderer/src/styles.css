@@ -562,11 +562,10 @@ h2 {
   display: flex;
 }
 
-.multica-web-page iframe {
+.multica-web-host {
   flex: 1;
-  width: 100%;
+  min-width: 0;
   min-height: 0;
-  border: 0;
   background: #fff;
 }
 

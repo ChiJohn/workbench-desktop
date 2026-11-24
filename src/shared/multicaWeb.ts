@@ -6,6 +6,9 @@ export const CLOUD_MULTICA_WEB_URL = 'https://multica.ai/jinbi/issues'
 
 const CLOUD_HOSTS = new Set(['multica.ai', 'www.multica.ai'])
 
+/** Google 登录会整页跳到这里。它不能留在内嵌框里，也不能丢到系统浏览器。 */
+const AUTH_HOSTS = new Set(['accounts.google.com', 'accounts.youtube.com'])
+
 /** 空值用默认地址。没有协议时补上 http://，并去掉路径末尾的斜杠。 */
 export function normalizeMulticaWebUrl(input?: string | null): string {
   const raw = input?.trim() ?? ''
@@ -35,6 +38,12 @@ function loopbackPort(url: URL): string | null {
   if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null
   if (url.port) return url.port
   return url.protocol === 'https:' ? '443' : '80'
+}
+
+/** Google 登录地址。系统浏览器里完成的登录写不回工作台。 */
+export function isExternalAuthUrl(input: string): boolean {
+  const url = parseHttp(input)
+  return Boolean(url && AUTH_HOSTS.has(url.hostname))
 }
 
 /** 云端、配置的 Multica 本机端口，或与当前配置同源的地址，可以留在内嵌面板里。其它本机端口留给外部浏览器。 */

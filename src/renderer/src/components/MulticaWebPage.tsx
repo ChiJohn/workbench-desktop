@@ -1,4 +1,6 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
+import { api } from '../api'
 import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../queries'
 import { useUi } from '../stores/ui'
 import { IssuePanel } from './IssuePanel'
@@ -41,6 +43,41 @@ export function MulticaWebPage() {
   const action = panelAction(detail.data?.issue.status)
   const showPanel = Boolean(issueId && action && !dismissed)
   const projects = useRegistry().data?.projects ?? []
+  const host = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    let alive = true
+    const publish = () => {
+      if (!alive) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 1 || rect.height < 1) return
+      void api.multicaView.bounds({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })
+    }
+    void api.multicaView.show(url).then(() => {
+      publish()
+      requestAnimationFrame(publish)
+    })
+    const observer = new ResizeObserver(publish)
+    observer.observe(el)
+    window.addEventListener('resize', publish)
+    return () => {
+      alive = false
+      observer.disconnect()
+      window.removeEventListener('resize', publish)
+      void api.multicaView.hide()
+    }
+  }, [url, nav])
+
+  useLayoutEffect(() => {
+    const covered = () => Boolean(document.querySelector('.modal-mask, .settings-layer'))
+    const apply = () => void api.multicaView.cover(covered())
+    apply()
+    const masks = new MutationObserver(apply)
+    masks.observe(document.body, { childList: true, subtree: true })
+    return () => masks.disconnect()
+  }, [])
 
   return (
     <div className="page multica-web-page">
@@ -64,7 +101,7 @@ export function MulticaWebPage() {
         </button>
       </div>
       <div className="multica-web-body">
-        <iframe key={`${nav}:${url}`} title="Multica" src={url} />
+        <div className="multica-web-host" ref={host} />
         {showPanel && issueId && (
           <IssuePanel key={issueId} issueId={issueId} projects={projects} onClose={dismissIssuePanel} />
         )}

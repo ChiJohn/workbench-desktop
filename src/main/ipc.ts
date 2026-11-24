@@ -60,6 +60,7 @@ import type {
   HistoryQuery
 } from '../shared/types'
 import type { HotkeyManager } from './hotkey'
+import type { MulticaPanel, ViewBounds } from './multicaView'
 import type { ReportController } from './report'
 import type { KnowledgeController } from './knowledge'
 import { AssistantController } from './assistant'
@@ -97,6 +98,7 @@ export interface IpcDeps {
   knowledge: KnowledgeController
   projects: ProjectAdmin
   clones: RepoClone
+  multicaPanel: MulticaPanel
   send(channel: string, payload?: unknown): void
 }
 
@@ -114,7 +116,7 @@ async function availableProjects({ registry }: Services): Promise<Project[]> {
   return projects.filter((p) => p.available)
 }
 
-export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, send }: IpcDeps): void {
+export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, send }: IpcDeps): void {
   const { registry, git, runner, launcher, prefs, release, tapd, tapdToken, apifoxToken, cnbToken, multica } = services
   const align = new AlignController({
     vault: () => prefs.get().vaultPath,
@@ -789,6 +791,23 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.appPickFolder, async (defaultPath?: string) => {
     const r = await dialog.showOpenDialog({ title: '选择 vault 文件夹', defaultPath: defaultPath || undefined, properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+
+  handle(Channels.multicaViewShow, (url: string) => {
+    multicaPanel.show(url)
+    return null
+  })
+  handle(Channels.multicaViewBounds, (rect: ViewBounds) => {
+    multicaPanel.bounds(rect)
+    return null
+  })
+  handle(Channels.multicaViewHide, () => {
+    multicaPanel.hide()
+    return null
+  })
+  handle(Channels.multicaViewCover, (covered: boolean) => {
+    multicaPanel.cover(Boolean(covered))
+    return null
   })
 
   handle(Channels.appOpenExternal, async (url: string) => {

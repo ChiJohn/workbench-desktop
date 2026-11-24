@@ -160,6 +160,12 @@ const api: WorkbenchApi = {
     pickFolder: (defaultPath) => invoke(Channels.appPickFolder, defaultPath),
     pathForFile: (file) => webUtils.getPathForFile(file as File)
   },
+  multicaView: {
+    show: (url) => invoke(Channels.multicaViewShow, url),
+    bounds: (rect) => invoke(Channels.multicaViewBounds, rect),
+    hide: () => invoke(Channels.multicaViewHide),
+    cover: (covered) => invoke(Channels.multicaViewCover, covered)
+  },
   stickyNote: {
     read: () => invoke(Channels.stickyNoteRead),
     write: (text) => invoke(Channels.stickyNoteWrite, text)

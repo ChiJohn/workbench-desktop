@@ -186,6 +186,10 @@ export const Channels = {
   vaultInit: 'vault.init',
   appPickFolder: 'app.pickFolder',
   appOpenExternal: 'app.openExternal',
+  multicaViewShow: 'multicaView.show',
+  multicaViewBounds: 'multicaView.bounds',
+  multicaViewHide: 'multicaView.hide',
+  multicaViewCover: 'multicaView.cover',
   stickyNoteRead: 'stickyNote.read',
   stickyNoteWrite: 'stickyNote.write',
   todoList: 'todo.list',
@@ -392,6 +396,14 @@ export interface WorkbenchApi {
     pickFolder(defaultPath?: string): Promise<Result<string | null>>
     /** 拖进来的文件在系统里的路径 */
     pathForFile(file: unknown): string
+  }
+  /** 云端 Multica 用独立页面打开，登录凭证才能留下来 */
+  multicaView: {
+    show(url: string): Promise<Result<null>>
+    bounds(rect: { x: number; y: number; width: number; height: number }): Promise<Result<null>>
+    hide(): Promise<Result<null>>
+    /** 搜索、设置等全屏层打开时先让开 */
+    cover(covered: boolean): Promise<Result<null>>
   }
   stickyNote: {
     read(): Promise<Result<string>>

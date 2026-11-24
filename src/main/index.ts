@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
 import { join } from 'node:path'
 import { Events } from '../shared/ipc'
-import { isEmbeddableMulticaUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
+import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
 import type { ReportKind, TapdItem } from '../shared/types'
 import { HotkeyManager } from './hotkey'
@@ -16,10 +16,12 @@ import { createServices, ensureWechatCli } from './services'
 import { TapdPoller } from './tapdPoller'
 import { createTray } from './tray'
 import { stopOcrService } from './paddleRecognize'
+import { MulticaPanel } from './multicaView'
 
 let win: BrowserWindow | null = null
 let quitting = false
 let multicaWebUrl: () => string | undefined = () => undefined
+let multicaPanel: MulticaPanel | null = null
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -48,6 +50,7 @@ function createWindow(): BrowserWindow {
     window.hide()
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isExternalAuthUrl(url) && multicaPanel?.loadIfShown(url)) return { action: 'deny' }
     if (isEmbeddableMulticaUrl(url, multicaWebUrl())) {
       window.webContents.send(Events.multicaOpen, url)
       return { action: 'deny' }
@@ -167,7 +170,12 @@ function bootstrap(): void {
     reload: () => services.registry.load()
   })
   const clones = new RepoClone()
-  registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, send })
+  multicaPanel = new MulticaPanel(
+    () => win,
+    () => services.prefs.get().multica?.webUrl,
+    send
+  )
+  registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, send })
   poller.start()
   const reminder = new ReportReminder({
     prefs: () => services.prefs.get().report?.reminders,
