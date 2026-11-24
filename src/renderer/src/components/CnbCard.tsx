@@ -67,7 +67,7 @@ export function CnbCard({ projectId, branch }: { projectId: string; branch: stri
       .map(([key, value]) => `${key}=${value}`)
       .join('\n')
     const ok = window.confirm(
-      `确认在 CNB 上构建？\n\n分支：${branch}\n按钮：${chosen.name}\n事件：${chosen.event}${env ? `\n${env}` : ''}\n使用 origin 上这个分支的构建配置。`
+      `确认在 CNB 上构建？\n\n分支：${branch}\n按钮：${chosen.name}\n事件：${chosen.event}${env ? `\n${env}` : ''}\n使用仓库里的构建配置。`
     )
     if (!ok) return
     setStarting(true)
@@ -133,11 +133,8 @@ export function CnbCard({ projectId, branch }: { projectId: string; branch: stri
         </>
       }
     >
-      {branch && builds.data?.slug && triggers.data?.missing === 'rev' && (
-        <p className="hint">本地还没有 origin/{branch}，先 fetch 再选择构建事件。</p>
-      )}
       {branch && builds.data?.slug && triggers.data?.missing === 'file' && (
-        <p className="hint">origin/{branch} 上没有 .cnb.yml。</p>
+        <p className="hint">仓库里没有 .cnb/web_trigger.yml，也没有 .cnb.yml。</p>
       )}
       {branch && builds.data?.slug && triggers.data && !triggers.data.missing && matched.length === 0 && options.length > 0 && (
         <p className="hint">
@@ -150,7 +147,7 @@ export function CnbCard({ projectId, branch }: { projectId: string; branch: stri
         </p>
       )}
       {branch && builds.data?.slug && triggers.data && !triggers.data.missing && options.length === 0 && (
-        <p className="hint">origin/{branch} 的配置里没有构建按钮。</p>
+        <p className="hint">当前分支的配置里没有构建按钮。</p>
       )}
       {triggers.isError && <p className="error-text">{triggers.error.message}</p>}
       {builds.isPending && <p className="hint">读取构建记录…</p>}

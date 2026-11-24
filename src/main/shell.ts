@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import type { ShellExitEvent, ShellKind, ShellOutputEvent, ShellSession } from '../shared/types'
+import type { ShellExitEvent, ShellKind, ShellOpenOptions, ShellOutputEvent, ShellSession } from '../shared/types'
 import { shellProgram } from '../core/shell/launch'
 import { killTree } from '../core/runner/killTree'
 import { AppError } from '../core/result'
@@ -34,9 +34,18 @@ export class ShellHost extends EventEmitter {
     super()
   }
 
-  async open(projectId: string | null, cols: number, rows: number, kind: ShellKind = 'powershell'): Promise<ShellSession> {
+  async open(
+    projectId: string | null,
+    cols: number,
+    rows: number,
+    kind: ShellKind = 'powershell',
+    options?: ShellOpenOptions
+  ): Promise<ShellSession> {
     if (this.entries.size >= MAX_SHELLS) throw new AppError('SHELL_LIMIT', `最多同时开 ${MAX_SHELLS} 个终端`)
-    const { cwd, title } = await this.place(projectId)
+    const placed = options?.cwd && options.title ? null : await this.place(projectId)
+    const cwd = options?.cwd ?? placed!.cwd
+    const title = options?.title ?? placed!.title
+    if (!existsSync(cwd)) throw new AppError('REPO_MISSING', '这个目录不存在，终端没法打开')
     const program = shellProgram(kind)
     let pty: IPty
     try {
@@ -53,7 +62,7 @@ export class ShellHost extends EventEmitter {
       throw new AppError('SHELL_START', `终端没有打开：${message}`)
     }
 
-    const suffix = kind === 'bash' ? ' (Bash)' : kind === 'cmd' ? ' (CMD)' : ''
+    const suffix = options?.title ? '' : kind === 'bash' ? ' (Bash)' : kind === 'cmd' ? ' (CMD)' : ''
     const session: ShellSession = {
       id: randomUUID(),
       title: this.uniqueTitle(`${title}${suffix}`),
@@ -61,7 +70,8 @@ export class ShellHost extends EventEmitter {
       pid: pty.pid,
       kind,
       status: 'running',
-      exitCode: null
+      exitCode: null,
+      ai: options?.ai
     }
     const entry: Entry = { session, pty, buffer: '', pending: '', seq: 0, timer: null }
     this.entries.set(session.id, entry)

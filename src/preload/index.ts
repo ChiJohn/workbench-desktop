@@ -60,12 +60,13 @@ const api: WorkbenchApi = {
     dispose: (runId) => invoke(Channels.runnerDispose, runId)
   },
   shell: {
-    open: (projectId, cols, rows, kind) => invoke(Channels.shellOpen, projectId, cols, rows, kind),
+    open: (projectId, cols, rows, kind, options) => invoke(Channels.shellOpen, projectId, cols, rows, kind, options),
     write: (id, data) => invoke(Channels.shellWrite, id, data),
     resize: (id, cols, rows) => invoke(Channels.shellResize, id, cols, rows),
     close: (id) => invoke(Channels.shellClose, id),
     list: () => invoke(Channels.shellList),
-    buffer: (id) => invoke(Channels.shellBuffer, id)
+    buffer: (id) => invoke(Channels.shellBuffer, id),
+    aiSessions: (tool, cwd) => invoke(Channels.shellAiSessions, tool, cwd)
   },
   launcher: {
     open: (id, opener) => invoke(Channels.launcherOpen, id, opener)

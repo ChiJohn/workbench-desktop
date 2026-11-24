@@ -49,9 +49,12 @@ import type {
   RunnerExitEvent,
   RunnerOutputEvent,
   RunSession,
+  AiSessionList,
+  AiTool,
   ShellBuffer,
   ShellExitEvent,
   ShellKind,
+  ShellOpenOptions,
   ShellOutputEvent,
   ShellSession,
   ScriptsInfo,
@@ -94,6 +97,7 @@ export const Channels = {
   shellClose: 'shell.close',
   shellList: 'shell.list',
   shellBuffer: 'shell.buffer',
+  shellAiSessions: 'shell.aiSessions',
   launcherOpen: 'launcher.open',
   releaseInfo: 'release.info',
   releaseStart: 'release.start',
@@ -278,12 +282,14 @@ export interface WorkbenchApi {
   }
   shell: {
     /** projectId 为空时在用户目录打开；支持指定 shell 类型（powershell / bash / cmd） */
-    open(projectId: string | null, cols: number, rows: number, kind?: ShellKind): Promise<Result<ShellSession>>
+    open(projectId: string | null, cols: number, rows: number, kind?: ShellKind, options?: ShellOpenOptions): Promise<Result<ShellSession>>
     write(id: string, data: string): Promise<Result<null>>
     resize(id: string, cols: number, rows: number): Promise<Result<null>>
     close(id: string): Promise<Result<null>>
     list(): Promise<Result<ShellSession[]>>
     buffer(id: string): Promise<Result<ShellBuffer>>
+    /** cwd 为空时按用户目录列当前工具的历史对话 */
+    aiSessions(tool: AiTool, cwd: string | null): Promise<Result<AiSessionList>>
   }
   launcher: {
     open(projectId: string, opener: OpenerKind): Promise<Result<null>>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Project, RunSession, ShellKind, ShellSession } from '../../../shared/types'
+import type { Project, RunSession, ShellKind, ShellOpenOptions, ShellSession } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { stripAnsi } from '../format'
 import { stopScript } from '../queries'
@@ -7,6 +7,7 @@ import { useRuns } from '../stores/runs'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi, type LogDock } from '../stores/ui'
+import { AiTerminalMenu } from './AiTerminalMenu'
 import {
   attachTerminal,
   bindTerminalInput,
@@ -246,11 +247,17 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     }
   }
 
+  const shellSize = () => {
+    const w = bodyRef.current?.clientWidth || window.innerWidth
+    return {
+      cols: Math.max(80, Math.floor((w - 24) / 7.6)),
+      rows: Math.max(16, Math.floor((height - 16) / 16))
+    }
+  }
+
   const openShell = async (kind = shellKind) => {
     try {
-      const w = bodyRef.current?.clientWidth || window.innerWidth
-      const cols = Math.max(80, Math.floor((w - 24) / 7.6))
-      const rows = Math.max(16, Math.floor((height - 16) / 16))
+      const { cols, rows } = shellSize()
       const session = await unwrap(api.shell.open(projectId, cols, rows, kind))
       ensureTerminal(session.id, true)
       shells.upsert(session)
@@ -259,6 +266,28 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     } catch (e) {
       toast.error(e, '终端没有打开')
     }
+  }
+
+  const openAiShell = async (options: ShellOpenOptions, line: string, sessionId: string | null) => {
+    if (sessionId && options.ai) {
+      const existing = Object.values(shells.sessions).find(
+        (item) => item.status === 'running' && item.ai?.tool === options.ai?.tool && item.ai.sessionId === sessionId
+      )
+      if (existing) {
+        setLogTab({ kind: 'shell', id: existing.id })
+        setOpen(true)
+        setTimeout(() => focusTerminal(existing.id), 0)
+        return
+      }
+    }
+    const { cols, rows } = shellSize()
+    const session = await unwrap(api.shell.open(projectId, cols, rows, 'powershell', options))
+    ensureTerminal(session.id, true)
+    shells.upsert(session)
+    setLogTab({ kind: 'shell', id: session.id })
+    setOpen(true)
+    await unwrap(api.shell.write(session.id, `${line}\r`))
+    setTimeout(() => focusTerminal(session.id), 50)
   }
 
   const startResize = (e: React.PointerEvent) => {
@@ -424,6 +453,12 @@ export function LogPanel({ projects }: { projects: Project[] }) {
             <option value="bash">Git Bash</option>
             <option value="cmd">CMD</option>
           </select>
+          <AiTerminalMenu
+            cwd={projects.find((item) => item.id === projectId)?.repoPath ?? null}
+            projectName={projects.find((item) => item.id === projectId)?.name ?? null}
+            dropUp={logDock === 'bottom'}
+            openShell={openAiShell}
+          />
           <button
             className="btn btn-small"
             title={projectId ? '在当前项目打开新终端（Ctrl+` 切换显示）' : '在用户目录打开新终端（Ctrl+` 切换显示）'}

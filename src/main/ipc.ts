@@ -2,7 +2,7 @@ import { app, dialog, ipcMain, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import { AlignController, appendAlign } from './align'
 import { mcpSnippet } from '../core/align/mcpSnippet'
@@ -28,6 +28,7 @@ import { buildReleaseInfo } from '../core/release/releaseInfo'
 import { readScripts } from '../core/runner/packageScripts'
 import { initVault } from '../core/vault/initVault'
 import { detectType } from '../core/registry/detectType'
+import { defaultAiSessionRoots, listAiSessions } from '../core/shell/aiSessions'
 import { Channels, Events, type FetchAllMap, type StatusMap } from '../shared/ipc'
 import type {
   MulticaCommitRequest,
@@ -47,10 +48,12 @@ import type {
   KnowledgeAskRequest,
   KnowledgeDraftRequest,
   KnowledgeSaveRequest,
+  AiTool,
   AssistantContext,
   CloneRequest,
   ProjectType,
   ProjectWriteRequest,
+  ShellOpenOptions,
   TapdDetail,
   TapdKind,
   TerminalDispatchRequest,
@@ -825,9 +828,18 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   runner.on('exit', (event) => send(Events.runnerExit, event))
 
   const shells = new ShellHost(services)
-  handle(Channels.shellOpen, (projectId: string | null, cols: number, rows: number, kind?: 'powershell' | 'bash' | 'cmd') =>
-    shells.open(projectId, cols, rows, kind)
+  handle(
+    Channels.shellOpen,
+    (projectId: string | null, cols: number, rows: number, kind?: 'powershell' | 'bash' | 'cmd', options?: ShellOpenOptions) =>
+      shells.open(projectId, cols, rows, kind, options)
   )
+  handle(Channels.shellAiSessions, (tool: AiTool, cwd: string | null) => {
+    const dir = cwd?.trim() || homedir()
+    if (tool !== 'claude' && tool !== 'codex' && tool !== 'cursor') {
+      throw new AppError('AI_TOOL', '没有这个终端 AI')
+    }
+    return listAiSessions(tool, dir, defaultAiSessionRoots())
+  })
   handle(Channels.shellWrite, (id: string, data: string) => {
     shells.write(id, data)
     return null

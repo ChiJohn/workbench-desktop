@@ -1,6 +1,6 @@
 import { mapLimit } from '../core/concurrency'
 import { listCnbBuilds, startCnbBuild } from '../core/cnb/client'
-import { apiTriggerEvents, webTriggerButtons } from '../core/cnb/config'
+import { readLocalCnbTriggers } from '../core/cnb/localConfig'
 import { parseCnbRemote } from '../core/cnb/slug'
 import { AppError } from '../core/result'
 import type { CnbBuildStart, CnbProjectBuilds, CnbSummaryItem, CnbTriggers, Project } from '../shared/types'
@@ -36,22 +36,7 @@ export class CnbController {
     const project = await this.services.registry.require(projectId)
     const repo = await this.repoOf(project)
     if (!repo) return { options: [], patterns: [], missing: 'not-cnb' }
-    const name = branch.trim()
-    const buttons = await this.services.git.showFile(project.repoPath, `origin/${name}`, '.cnb/web_trigger.yml')
-    if ('missing' in buttons && buttons.missing === 'rev') return { options: [], patterns: [], missing: 'rev' }
-    if ('text' in buttons) {
-      const parsed = webTriggerButtons(buttons.text, name)
-      return { options: parsed.options, patterns: parsed.patterns, missing: null }
-    }
-    const config = await this.services.git.showFile(project.repoPath, `origin/${name}`, '.cnb.yml')
-    if ('text' in config) {
-      return {
-        options: apiTriggerEvents(config.text, name).map((event) => ({ name: event, event, description: '', env: {}, matched: true })),
-        patterns: [],
-        missing: null
-      }
-    }
-    return { options: [], patterns: [], missing: config.missing === 'rev' ? 'rev' : 'file' }
+    return readLocalCnbTriggers(project.repoPath, branch.trim())
   }
 
   async start(projectId: string, branch: string, name: string): Promise<CnbBuildStart> {

@@ -153,6 +153,33 @@ export interface RunnerExitEvent {
 
 export type ShellKind = 'powershell' | 'bash' | 'cmd'
 
+export type AiTool = 'claude' | 'codex' | 'cursor'
+
+export interface ShellAiMark {
+  tool: AiTool
+  /** 恢复历史时记下工具自己的会话编号；新对话还没有编号 */
+  sessionId: string | null
+}
+
+export interface ShellOpenOptions {
+  cwd?: string
+  title?: string
+  ai?: ShellAiMark
+}
+
+export interface AiSession {
+  id: string
+  title: string
+  cwd: string
+  updatedAt: string
+}
+
+export interface AiSessionList {
+  /** 索引读不出来时为 false，界面改让工具自己在终端里列历史 */
+  listable: boolean
+  sessions: AiSession[]
+}
+
 export interface ShellSession {
   id: string
   title: string
@@ -161,6 +188,7 @@ export interface ShellSession {
   kind?: ShellKind
   status: 'running' | 'exited'
   exitCode: number | null
+  ai?: ShellAiMark
 }
 
 export interface ShellOutputEvent {
@@ -233,7 +261,7 @@ export interface CnbBuildStart {
   message: string
 }
 
-/** origin 上当前分支可以点的构建按钮，来自 .cnb/web_trigger.yml 或 .cnb.yml */
+/** 当前分支可以点的构建按钮，来自仓库里的 .cnb/web_trigger.yml 或 .cnb.yml */
 export interface CnbTriggerOption {
   name: string
   event: string
@@ -247,8 +275,8 @@ export interface CnbTriggers {
   options: CnbTriggerOption[]
   /** web_trigger.yml 里的分支正则；没有这份文件时为空 */
   patterns: string[]
-  /** not-cnb 不是 CNB 仓库；rev 本地还没有 origin 上的这个分支；file 两份配置都没有 */
-  missing: 'not-cnb' | 'rev' | 'file' | null
+  /** not-cnb 不是 CNB 仓库；file 工作区里两份配置都没有 */
+  missing: 'not-cnb' | 'file' | null
 }
 
 export interface CnbSummaryItem {
