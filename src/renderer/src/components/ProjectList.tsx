@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import type { StatusMap } from '../../../shared/ipc'
 import type { Prefs, Project } from '../../../shared/types'
+import { dirsMatch } from '../../../shared/aiTerminal'
 import { sidebarLinks } from '../../../shared/quickLinks'
 import { api } from '../api'
 import { healthOf, TYPE_LABELS, TYPE_ORDER } from '../format'
 import { openWith } from '../queries'
 import { useRuns } from '../stores/runs'
+import { useShells } from '../stores/shells'
 import { useUi } from '../stores/ui'
 import { StatusDot } from './StatusDot'
 
@@ -21,6 +23,9 @@ export function ProjectList({ projects, status, prefs }: Props) {
   const projectId = useUi((s) => s.projectId)
   const clickProject = useUi((s) => s.clickProject)
   const sessions = useRuns((s) => s.sessions)
+  const shells = useShells((s) => s.sessions)
+  const setLogTab = useUi((s) => s.setLogTab)
+  const setLogOpen = useUi((s) => s.setLogOpen)
 
   const runningProjects = useMemo(
     () => new Set(Object.values(sessions).filter((s) => s.status === 'running').map((s) => s.projectId)),
@@ -59,7 +64,9 @@ export function ProjectList({ projects, status, prefs }: Props) {
         {groups.map((g) => (
           <section key={g.key}>
             <h3 className="group-title">{g.label}</h3>
-            {g.items.map((p) => (
+            {g.items.map((p) => {
+              const ai = Object.values(shells).find((session) => session.status === 'running' && session.ai && dirsMatch(session.cwd, p.repoPath))
+              return (
               <button
                 key={p.id}
                 className={`project-item${p.id === selectedId ? ' selected' : ''}${p.available ? '' : ' muted'}`}
@@ -68,10 +75,24 @@ export function ProjectList({ projects, status, prefs }: Props) {
                 onDoubleClick={() => p.available && openWith(p.id, prefs?.repos[p.id]?.defaultOpener ?? 'cursor')}
               >
                 <span className="project-name">{p.name}</span>
+                {ai && (
+                  <span
+                    className="running-mark"
+                    title={`${ai.title} 正在这个目录`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setLogTab({ kind: 'shell', id: ai.id })
+                      setLogOpen(true)
+                    }}
+                  >
+                    AI
+                  </span>
+                )}
                 {runningProjects.has(p.id) && <span className="running-mark" title="有脚本运行中">▶</span>}
                 <StatusDot health={healthOf(p, status?.[p.id])} />
               </button>
-            ))}
+              )
+            })}
           </section>
         ))}
         {groups.length === 0 && <p className="hint">没有匹配的项目</p>}

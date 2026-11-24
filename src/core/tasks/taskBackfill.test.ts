@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { appendToSection, backfillCard, setFrontmatter, setResult } from './taskCard'
+import { appendToSection, backfillCard, backfillEvidence, setFrontmatter, setResult } from './taskCard'
 
 let vault: string
 beforeEach(() => {
@@ -53,6 +53,13 @@ describe('markdown helpers', () => {
     const once = setResult(CARD, '第一次结论', 'JINB-1')
     expect(once.endsWith('## 结果\n\n第一次结论\n')).toBe(true)
     expect(setResult(once, '第二次', 'JINB-2').endsWith('## 结果\n\n第一次结论\n\n### JINB-2\n\n第二次\n')).toBe(true)
+  })
+})
+
+describe('backfillEvidence', () => {
+  it('records the branch, dirty files and latest build', () => {
+    expect(backfillEvidence({ branch: 'feat/pay', changes: 2, build: 'error 构建失败' })).toBe('feat/pay，未提交 2 个文件。最近构建：error 构建失败')
+    expect(backfillEvidence({ branch: null, changes: 0, build: null })).toBe('游离头，工作区干净。没有构建记录')
   })
 })
 

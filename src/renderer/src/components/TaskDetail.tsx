@@ -4,12 +4,13 @@ import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
 import { ApiError, api, unwrap } from '../api'
 import { statusTone } from '../format'
-import { qk, refreshTapdBoard, useMulticaByTapd, useMulticaOverview, useOpenMulticaIssue, useSavePrefs, useTapdDetail } from '../queries'
+import { qk, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaOverview, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
 import { DispatchDialog } from './DispatchDialog'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
+import { CnbBadge } from './CnbCard'
 import { KIND_LABELS, RepoSelect } from './TasksPage'
 
 interface Props {
@@ -102,6 +103,9 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
   const [remark, setRemark] = useState('')
   const [terminalDispatchOpen, setTerminalDispatchOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const git = useStatusAll(projects.length > 0)
+  const cnbStatus = useCnbStatus()
+  const cnbSummary = useCnbSummary(Boolean(cnbStatus.data?.hasToken))
 
   const head = (
     <div className="task-detail-head">
@@ -126,6 +130,8 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
   const shortId = displayId(item.kind, item.id, item.workspaceId)
   const repoId = linkedRepo(item, prefs)
   const repo = projects.find((p) => p.id === repoId)
+  const repoGit = repo ? git.data?.[repo.id] : undefined
+  const repoBuild = repo ? cnbSummary.data?.find((entry) => entry.projectId === repo.id) : undefined
 
   const createCard = async () => {
     if (!repo) return
@@ -221,6 +227,23 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
             />
           )}
         </dd>
+        {repoGit?.ok && (
+          <>
+            <dt>分支</dt>
+            <dd className="mono">
+              {repoGit.data.branch ?? '游离头'}
+              {repoGit.data.changes ? ` · 未提交 ${repoGit.data.changes}` : ''}
+            </dd>
+          </>
+        )}
+        {repoBuild && (
+          <>
+            <dt>构建</dt>
+            <dd>
+              <CnbBadge item={repoBuild} />
+            </dd>
+          </>
+        )}
       </dl>
 
       <div className="button-row wrap">

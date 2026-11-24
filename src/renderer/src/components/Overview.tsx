@@ -1,7 +1,9 @@
+import { attentionRows } from '../../../core/attention'
 import type { StatusMap } from '../../../shared/ipc'
-import type { CnbSummaryItem, Project } from '../../../shared/types'
+import type { CnbSummaryItem, Project, TapdItem } from '../../../shared/types'
 import { CnbBadge } from './CnbCard'
-import { healthOf, relativeTime, TYPE_LABELS } from '../format'
+import { healthOf, relativeTime, statusTone, TYPE_LABELS } from '../format'
+import { useMulticaPageUrl, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { StatusDot } from './StatusDot'
@@ -10,12 +12,45 @@ interface Props {
   projects: Project[]
   status?: StatusMap
   builds?: CnbSummaryItem[]
+  tasks?: TapdItem[]
   loading: boolean
 }
 
-export function Overview({ projects, status, builds, loading }: Props) {
+export function Overview({ projects, status, builds, tasks, loading }: Props) {
   const focusProject = useUi((s) => s.focusProject)
+  const openWorkspace = useUi((s) => s.openWorkspace)
+  const setTaskKey = useUi((s) => s.setTaskKey)
+  const openIssue = useOpenMulticaIssue()
+  const pageUrl = useMulticaPageUrl()
+  const issues = useMulticaWebIssues(pageUrl)
   const byProject = new Map(builds?.map((item) => [item.projectId, item]))
+  const names = new Map(projects.map((project) => [project.id, project.name]))
+  const rows = attentionRows({
+    repos: projects.flatMap((project) => {
+      const row = status?.[project.id]
+      if (!row?.ok) return []
+      return [{ id: project.id, name: project.name, branch: row.data.branch, changes: row.data.changes, behind: row.data.behind }]
+    }),
+    tasks: (tasks ?? []).filter((item) => statusTone(item.statusLabel) !== 'done').map((item) => ({ key: item.key, title: item.title, statusLabel: item.statusLabel })),
+    issues: (issues.data ?? []).map((item) => ({ identifier: item.identifier, title: item.title, status: item.status })),
+    builds: (builds ?? []).flatMap((item) => {
+      if (!item.latest) return []
+      return [{ projectId: item.projectId, name: names.get(item.projectId) ?? item.slug, status: item.latest.status, title: item.latest.title }]
+    })
+  })
+
+  const openRow = (row: (typeof rows)[number]) => {
+    if (row.issue) {
+      openIssue(row.issue)
+      return
+    }
+    if (row.taskKey) {
+      openWorkspace('tasks')
+      setTaskKey(row.taskKey)
+      return
+    }
+    if (row.projectId) focusProject(row.projectId)
+  }
 
   return (
     <div className="page">
@@ -25,6 +60,21 @@ export function Overview({ projects, status, builds, loading }: Props) {
           {projects.length} 个项目{loading ? ' · 正在刷新状态…' : ''}
         </span>
       </div>
+      <section className="attention">
+        <h2>要处理</h2>
+        {rows.length === 0 ? (
+          <p className="hint">现在没有要动手的事。</p>
+        ) : (
+          rows.slice(0, 12).map((row) => (
+            <button key={row.id} className="attention-row" type="button" onClick={() => openRow(row)}>
+              <span className="attention-label">{row.label}</span>
+              <span className="ellipsis">{row.title}</span>
+            </button>
+          ))
+        )}
+        {rows.length > 12 && <p className="hint">还有 {rows.length - 12} 项，下面的表里可以继续看。</p>}
+      </section>
+      <h2 className="section-label">全部项目</h2>
       <table className="table">
         <thead>
           <tr>

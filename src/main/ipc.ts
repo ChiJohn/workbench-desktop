@@ -10,7 +10,7 @@ import { buildCommitPrompt, cleanCommitMessage } from '../core/git/commitPrompt'
 import { readVaultPrefsBackup, VAULT_PREFS_REL } from '../core/prefs/vaultBackup'
 import { ReportWriterRunner, resolveWriter } from '../core/report/writer'
 import { killTree } from '../core/runner/killTree'
-import { createCard, findCard, findCardBy, backfillCard, projectLabel } from '../core/tasks/taskCard'
+import { createCard, findCard, findCardBy, backfillCard, backfillEvidence, projectLabel } from '../core/tasks/taskCard'
 import {
   buildTerminalAiLaunchLine,
   knowledgeDispatchQuery,
@@ -295,6 +295,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       }
     }
 
+    const branch = await git.status(project.repoPath).then((item) => item.branch).catch(() => null)
     const { cardRel, cardFullPath } = await upsertVaultTerminalTaskCard({
       vaultPath,
       project,
@@ -305,7 +306,8 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       designs,
       contracts,
       uaContext,
-      knowledgeContext
+      knowledgeContext,
+      branch
     })
 
     const shellLine = buildTerminalAiLaunchLine({
@@ -555,15 +557,32 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return m ? { kind: m[1] as TapdKind, id: m[2] } : null
   }
   const issueRepo = async (repoId: string | null) => (repoId ? registry.require(repoId) : null)
-  const backfill = async (detail: Omit<MulticaIssueDetail, 'card'>, project: Project) =>
-    backfillCard({
+  const backfill = async (detail: Omit<MulticaIssueDetail, 'card'>, project: Project) => {
+    let evidence: string | undefined
+    try {
+      const status = await git.status(project.repoPath)
+      let build: string | null = null
+      try {
+        const listed = await cnb.list(project.id)
+        const latest = listed.builds[0]
+        if (latest) build = `${latest.status} ${latest.title}`.trim()
+      } catch {
+        build = null
+      }
+      evidence = backfillEvidence({ branch: status.branch, changes: status.changes, build })
+    } catch {
+      evidence = undefined
+    }
+    return backfillCard({
       vaultPath: prefs.get().vaultPath,
       project,
       issue: detail.issue,
       description: detail.description,
       conclusion: detail.conclusion,
-      tapd: parseTapdKey(detail.issue.tapdKey)
+      tapd: parseTapdKey(detail.issue.tapdKey),
+      evidence
     })
+  }
 
   handle(Channels.multicaOverview, async (force?: boolean) => {
     await registry.current().catch(() => null)
@@ -586,9 +605,10 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const tapdRepoId = item.iterationId ? tapdPrefs?.iterationRepos?.[item.iterationId] : tapdPrefs?.itemRepos?.[item.key]
     const repoId = (req.projectId ? (await multica.project(req.projectId))?.repoId : null) ?? tapdRepoId
     const repo = repoId ? registry.cachedProjects().find((p) => p.id === repoId) : undefined
+    const branch = repo?.available ? await git.status(repo.repoPath).then((item) => item.branch).catch(() => null) : null
     const aligned = await align.forDispatch(req.tapdKey, req.align)
     let body = appendAlign(
-      dispatchDescription({ repoPath: repo?.repoPath ?? null, kind: item.kind, url: item.url, body: finalDesc }),
+      dispatchDescription({ repoPath: repo?.repoPath ?? null, branch, kind: item.kind, url: item.url, body: finalDesc }),
       aligned.designs,
       aligned.contracts
     )

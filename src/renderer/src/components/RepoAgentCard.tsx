@@ -19,7 +19,7 @@ export function RepoAgentCard({ project }: { project: Project }) {
   const linkedIds = new Set(linked.map((p) => p.id))
   const issues = listed.data
     ? listed.data
-        .filter((i) => i.projectId && linkedIds.has(i.projectId))
+        .filter((i) => i.status !== 'done' && i.projectId && linkedIds.has(i.projectId))
         .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
     : []
 

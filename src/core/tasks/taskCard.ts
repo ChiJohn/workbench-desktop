@@ -124,6 +124,14 @@ export function renderCard(input: {
 
 const PLACEHOLDER = '待填写。'
 
+/** 回填任务卡时附上的仓库现场，不含施工过程。 */
+export function backfillEvidence(input: { branch: string | null; changes: number; build: string | null }): string {
+  const branch = input.branch ?? '游离头'
+  const files = input.changes > 0 ? `未提交 ${input.changes} 个文件` : '工作区干净'
+  const build = input.build ? `最近构建：${input.build}` : '没有构建记录'
+  return `${branch}，${files}。${build}`
+}
+
 /** 「结果」为占位文字时替换，否则追加一个以编号为标题的小节 */
 export function setResult(md: string, text: string, label: string): string {
   return writeSection(md, '结果', (current) => (!current || current === PLACEHOLDER ? text : `${current}\n\n### ${label}\n\n${text}`))
@@ -136,6 +144,8 @@ export async function backfillCard(input: {
   description: string
   conclusion: string | null
   tapd: { id: string; kind: TapdKind } | null
+  /** 回填时仓库分支、未提交文件和最近一次构建 */
+  evidence?: string | null
   now?: Date
 }): Promise<string> {
   const { vaultPath, project, issue, tapd, now = new Date() } = input
@@ -152,6 +162,7 @@ export async function backfillCard(input: {
     md = setFrontmatter(md, 'updated', ts)
     md = setFrontmatter(md, 'multica_id', `'${issue.identifier}'`)
     md = appendToSection(md, '执行记录', `- ${doneLine}`)
+    if (input.evidence?.trim()) md = appendToSection(md, '执行记录', `- ${ts}：回填现场：${input.evidence.trim()}`)
     md = setResult(md, result, issue.identifier)
     await writeFile(file, md, 'utf8')
     return existing
@@ -167,7 +178,7 @@ export async function backfillCard(input: {
       tapdId: tapd?.id ?? null,
       multicaId: issue.identifier,
       description: input.description.trim() || '（multica 描述为空）',
-      log: [`${ts}：从 multica ${issue.identifier} 生成。`, doneLine],
+      log: [`${ts}：从 multica ${issue.identifier} 生成。`, doneLine, ...(input.evidence?.trim() ? [`${ts}：回填现场：${input.evidence.trim()}`] : [])],
       result,
       now
     })

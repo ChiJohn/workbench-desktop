@@ -257,7 +257,7 @@ export function MainStage({
                 onAction={() => useUi.getState().openProjectEditor({ mode: 'add' })}
               />
             ) : (
-              <OverviewPane projects={projects} status={status} builds={builds} loading={statusLoading} />
+              <OverviewPane projects={projects} status={status} builds={builds} tasks={board.data?.items} loading={statusLoading} />
             )}
           </div>
         )}

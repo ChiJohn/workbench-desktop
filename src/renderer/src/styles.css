@@ -593,6 +593,45 @@ h2 {
   margin-bottom: 10px;
 }
 
+.attention {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 18px;
+}
+
+.attention h2,
+.section-label {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.attention-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.attention-row:hover {
+  background: var(--bg-hover);
+}
+
+.attention-label {
+  flex: none;
+  min-width: 4.5em;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
 .page-header .btn,
 .page-header .badge {
   align-self: center;
@@ -2847,14 +2886,22 @@ textarea.mono {
 
 .worktree-commit-row {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   margin-top: 10px;
 }
 
+.worktree-commit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .worktree-commit-row input,
 .worktree-commit-input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
 

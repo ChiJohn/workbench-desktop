@@ -100,9 +100,16 @@ export interface MulticaServiceDeps {
   webProfile?: (pageUrl?: string) => string | undefined
 }
 
-export function dispatchDescription(input: { repoPath: string | null; kind: TapdKind; url: string; body: string }): string {
+export function dispatchDescription(input: {
+  repoPath: string | null
+  branch?: string | null
+  kind: TapdKind
+  url: string
+  body: string
+}): string {
   const parts = []
   if (input.repoPath) parts.push(`## 仓库\n\n\`${input.repoPath}\``)
+  if (input.branch) parts.push(`## 分支\n\n\`${input.branch}\``)
   parts.push(`## 来源\n\nTAPD ${KIND_LABELS[input.kind]}：${input.url}`)
   parts.push(`## 描述\n\n${input.body.trim() || '（TAPD 正文为空）'}`)
   return `${parts.join('\n\n')}\n`
@@ -193,10 +200,10 @@ export class MulticaService {
     }
   }
 
-  /** 内嵌页面上未完成的任务，和 webProjects 同一台服务。 */
+  /** 内嵌页面上未完成的任务，以及刚完成、还没回填的任务。和 webProjects 同一台服务。 */
   async webIssues(pageUrl?: string): Promise<MulticaIssue[]> {
     const { opts, ctx } = await this.scope(pageUrl)
-    const lists = await mapLimit(OPEN_STATUSES, CONCURRENCY, (status) =>
+    const lists = await mapLimit([...OPEN_STATUSES, 'done'], CONCURRENCY, (status) =>
       this.listIssues(opts.workspaceId, ['--status', status], opts.profile)
     )
     return lists.flat().map((raw) => this.toIssue(raw, ctx))

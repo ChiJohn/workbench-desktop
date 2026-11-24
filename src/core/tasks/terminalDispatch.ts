@@ -24,6 +24,7 @@ export interface UpsertVaultTaskCardInput {
   contracts?: DispatchContract[]
   uaContext?: string | null
   knowledgeContext?: string | null
+  branch?: string | null
   now?: Date
 }
 
@@ -186,7 +187,8 @@ ${description.trim() || '（无详细描述）'}
   }
 
   if (tapdItem) {
-    md = appendToSection(md, '执行记录', `- ${ts}：派给终端 AI（${writerLabel}）处理。`)
+    const where = input.branch ? `，分支 ${input.branch}` : ''
+    md = appendToSection(md, '执行记录', `- ${ts}：派给终端 AI（${writerLabel}）处理${where}。`)
   }
 
   await writeFile(cardFullPath, md, 'utf8')

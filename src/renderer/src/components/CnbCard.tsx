@@ -111,15 +111,25 @@ export function CnbCard({ projectId, branch }: { projectId: string; branch: stri
                   </option>
                 ))}
               </select>
-              <button
-                className="btn btn-small"
-                type="button"
-                disabled={!chosen || starting || webButton}
-                title={webButton ? '页面按钮不能走构建接口，CNB 会返回 400' : undefined}
-                onClick={() => void start()}
-              >
-                {starting ? '触发中…' : '构建'}
-              </button>
+              {webButton && builds.data?.web && builds.data.slug ? (
+                <button
+                  className="btn btn-small"
+                  type="button"
+                  title="页面按钮要在 CNB 网页上点，打开后回到这里刷新记录"
+                  onClick={() => void api.app.openExternal(`${builds.data?.web}/${builds.data?.slug}`)}
+                >
+                  打开 CNB
+                </button>
+              ) : (
+                <button
+                  className="btn btn-small"
+                  type="button"
+                  disabled={!chosen || starting || webButton}
+                  onClick={() => void start()}
+                >
+                  {starting ? '触发中…' : '构建'}
+                </button>
+              )}
             </>
           )}
           <button
@@ -143,7 +153,7 @@ export function CnbCard({ projectId, branch }: { projectId: string; branch: stri
       )}
       {webButton && (
         <p className="hint">
-          「{chosen?.name}」是页面按钮（{chosen?.event}）。CNB 的触发接口只接受 api_trigger，从这里提交会返回 400。请到 CNB 网页上点这个按钮。
+          「{chosen?.name}」是页面按钮（{chosen?.event}）。点「打开 CNB」到网页上触发，回来再刷新构建记录。
         </p>
       )}
       {branch && builds.data?.slug && triggers.data && !triggers.data.missing && options.length === 0 && (

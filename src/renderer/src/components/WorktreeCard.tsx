@@ -277,7 +277,7 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
               rows={commitMsg.includes('\n') ? 3 : 1}
               value={commitMsg}
               disabled={busy || generatingMsg}
-              placeholder="输入提交信息，或点右侧「AI 生成」自动根据勾选文件预填（只 commit 不 push）"
+              placeholder="输入提交信息，或点下方「AI 生成」自动根据勾选文件预填（只 commit 不 push）"
               onChange={(e) => setCommitMsg(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (!e.shiftKey && !commitMsg.includes('\n')))) {
@@ -286,6 +286,7 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
                 }
               }}
             />
+            <div className="worktree-commit-actions">
             <select
               value={writer}
               disabled={busy || generatingMsg}
@@ -332,6 +333,7 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
             >
               撤销选中
             </button>
+            </div>
           </form>
 
           {stashNote !== null && (
@@ -344,12 +346,14 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
                 onChange={(e) => setStashNote(e.target.value)}
                 onKeyDown={(e) => e.key === 'Escape' && setStashNote(null)}
               />
-              <button className="btn btn-primary" type="submit" disabled={busy}>
-                确认贮藏
-              </button>
-              <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setStashNote(null)}>
-                取消
-              </button>
+              <div className="worktree-commit-actions">
+                <button className="btn btn-primary" type="submit" disabled={busy}>
+                  确认贮藏
+                </button>
+                <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setStashNote(null)}>
+                  取消
+                </button>
+              </div>
             </form>
           )}
         </>

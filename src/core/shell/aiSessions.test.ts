@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { aiLaunchLine, aiTabTitle } from '../../shared/aiTerminal'
+import { aiLaunchLine, aiTabTitle, dirsMatch } from '../../shared/aiTerminal'
 import { claudeProjectKey, cursorChatKey, listAiSessions, type AiSessionRoots } from './aiSessions'
 
 const CLAUDE_ID = '11111111-1111-4111-8111-111111111111'
@@ -37,6 +37,11 @@ describe('ai launch line', () => {
     expect(aiLaunchLine('claude', 'resume', CLAUDE_ID)).toBe(`claude --resume ${CLAUDE_ID}`)
     expect(aiLaunchLine('codex', 'resume', CODEX_ID)).toBe(`codex resume ${CODEX_ID}`)
     expect(aiLaunchLine('cursor', 'resume', 'not an id')).toBeNull()
+  })
+
+  it('treats slash differences as the same directory', () => {
+    expect(dirsMatch('D:\\job\\code\\app\\', 'd:/job/code/app')).toBe(true)
+    expect(dirsMatch('D:\\job\\code\\app', 'D:\\job\\code\\other')).toBe(false)
   })
 
   it('puts the detail after the tool name', () => {
