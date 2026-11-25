@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { basename } from 'node:path'
+import { dirsMatch } from '../shared/aiTerminal'
+import { resolveRepoPath } from '../core/git/worktrees'
 import type { ShellExitEvent, ShellKind, ShellOpenOptions, ShellOutputEvent, ShellSession } from '../shared/types'
 import { shellProgram } from '../core/shell/launch'
 import { killTree } from '../core/runner/killTree'
@@ -144,7 +147,10 @@ export class ShellHost extends EventEmitter {
     const project = projects.find((item) => item.id === projectId)
     if (!project) throw new AppError('PROJECT_NOT_FOUND', '没有这个项目')
     if (!project.available || !existsSync(project.repoPath)) throw new AppError('REPO_MISSING', '仓库目录不存在，终端没法在里面打开')
-    return { cwd: project.repoPath, title: project.name }
+    const cwd = await resolveRepoPath(this.services.git, project.repoPath, this.services.prefs.get().repos[project.id]?.worktreePath)
+    if (!existsSync(cwd)) throw new AppError('REPO_MISSING', '工作树目录不存在，终端没法在里面打开')
+    const title = dirsMatch(cwd, project.repoPath) ? project.name : `${project.name} · ${basename(cwd)}`
+    return { cwd, title }
   }
 
   private uniqueTitle(title: string): string {

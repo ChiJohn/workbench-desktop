@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { OpenerKind } from '../../shared/types'
 import { execCommand } from '../exec'
 import { AppError } from '../result'
@@ -33,6 +33,37 @@ export function runDetached(command: string): Promise<void> {
   })
 }
 
+function underBase(base: string, target: string): string | null {
+  const rel = relative(resolve(base), resolve(target))
+  if (rel.startsWith('..') || isAbsolute(rel)) return null
+  return rel
+}
+
+/**
+ * 相对路径拼到当前目录。绝对路径如果在登记目录或某个工作树里，改接到当前目录的同一位置。
+ * 例如主目录的 apps/Travel/dist，切到工作树后打开工作树里的 apps/Travel/dist。
+ */
+export function resolveMiniprogramRoot(activePath: string, override: string, bases: string[] = []): string {
+  const raw = override.trim()
+  let full = isAbsolute(raw) ? resolve(raw) : resolve(activePath, raw)
+  if (isAbsolute(raw)) {
+    const ordered = [activePath, ...bases].map((base) => resolve(base)).sort((a, b) => b.length - a.length)
+    for (const base of ordered) {
+      const rel = underBase(base, raw)
+      if (rel === null) continue
+      full = rel ? resolve(activePath, rel) : resolve(activePath)
+      break
+    }
+  }
+  if (!existsSync(full)) {
+    throw new AppError('MINIPROGRAM_ROOT_MISSING', `小程序根目录不存在：${full}`, full)
+  }
+  if (!existsSync(join(full, 'project.config.json'))) {
+    throw new AppError('PROJECT_CONFIG_NOT_FOUND', `这个目录里没有 project.config.json：${full}`, full)
+  }
+  return realpathSync(full)
+}
+
 export async function findMiniprogramRoot(repoPath: string): Promise<string> {
   if (existsSync(join(repoPath, 'project.config.json'))) return repoPath
   const entries = await readdir(repoPath, { withFileTypes: true }).catch(() => [])
@@ -51,8 +82,13 @@ export class LauncherService {
     if (opener === 'wechat' && ctx.wechatDevtoolsCli && !existsSync(ctx.wechatDevtoolsCli)) {
       throw new AppError('WECHAT_CLI_NOT_FOUND', '微信开发者工具 cli.bat 路径不存在，请在设置中修改', ctx.wechatDevtoolsCli)
     }
+    const override = ctx.miniprogramRoot?.trim()
     const miniprogramRoot =
-      opener === 'wechat' ? (ctx.miniprogramRoot ?? (await findMiniprogramRoot(ctx.repoPath))) : undefined
+      opener === 'wechat'
+        ? override
+          ? resolveMiniprogramRoot(ctx.repoPath, override, ctx.pathBases)
+          : await findMiniprogramRoot(ctx.repoPath)
+        : undefined
     await runDetached(buildLaunchCommand(opener, { ...ctx, miniprogramRoot }))
   }
 }

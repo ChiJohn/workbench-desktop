@@ -13,6 +13,8 @@ import type {
 import { execCommand } from '../exec'
 import { AppError } from '../result'
 import { parseBranchList, parseLastCommit, parseStatusV2 } from './parseStatus'
+import { parseWorktreeList } from './worktrees'
+import type { GitWorktree } from '../../shared/types'
 
 const QUICK_TIMEOUT = 10_000
 const SWITCH_TIMEOUT = 30_000
@@ -168,6 +170,11 @@ export class GitService {
     return { ...parseStatusV2(statusOut), lastCommit: parseLastCommit(logOut) }
   }
 
+  async worktrees(repoPath: string): Promise<GitWorktree[]> {
+    const out = await this.run(repoPath, ['worktree', 'list', '--porcelain'], QUICK_TIMEOUT)
+    return parseWorktreeList(out)
+  }
+
   async fetch(repoPath: string): Promise<void> {
     await this.run(repoPath, ['fetch', '--prune'], NETWORK_TIMEOUT)
   }
@@ -182,8 +189,11 @@ export class GitService {
   }
 
   async branches(repoPath: string): Promise<BranchList> {
-    const out = await this.run(repoPath, ['branch', '--format=%(HEAD)%00%(refname:short)'], QUICK_TIMEOUT)
-    return parseBranchList(out)
+    const [out, refs] = await Promise.all([
+      this.run(repoPath, ['branch', '--format=%(HEAD)%00%(refname:short)'], QUICK_TIMEOUT),
+      this.historyRefs(repoPath)
+    ])
+    return { ...parseBranchList(out), remote: refs.remote }
   }
 
   /** 有未提交的已跟踪改动时拒绝切换：git switch 会把改动静默带到目标分支 */
@@ -198,7 +208,18 @@ export class GitService {
         dirty.trim()
       )
     }
-    await this.run(repoPath, ['switch', branch.trim()], SWITCH_TIMEOUT)
+    const name = branch.trim()
+    if (await this.refExists(repoPath, `refs/remotes/${name}`)) {
+      const slash = name.indexOf('/')
+      const localName = slash >= 0 ? name.slice(slash + 1) : name
+      if (localName && (await this.refExists(repoPath, `refs/heads/${localName}`))) {
+        await this.run(repoPath, ['switch', localName], SWITCH_TIMEOUT)
+      } else {
+        await this.run(repoPath, ['switch', '--track', name], SWITCH_TIMEOUT)
+      }
+      return
+    }
+    await this.run(repoPath, ['switch', name], SWITCH_TIMEOUT)
   }
 
   async createBranch(repoPath: string, branch: string, startPoint: string): Promise<void> {
@@ -491,6 +512,16 @@ export class GitService {
       return out.trim() || null
     } catch {
       return null
+    }
+  }
+
+  private async refExists(repoPath: string, ref: string): Promise<boolean> {
+    try {
+      await this.run(repoPath, ['rev-parse', '--verify', '--quiet', ref], QUICK_TIMEOUT)
+      return true
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'GIT_FAILED') return false
+      throw error
     }
   }
 

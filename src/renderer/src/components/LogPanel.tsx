@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Project, RunSession, ShellKind, ShellOpenOptions, ShellSession } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { stripAnsi } from '../format'
-import { stopScript } from '../queries'
+import { stopScript, usePrefs, useWorktrees } from '../queries'
+import { pickWorktree } from '../../../core/git/worktrees'
 import { useRuns } from '../stores/runs'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
@@ -119,6 +120,12 @@ export function LogPanel({ projects }: { projects: Project[] }) {
   const logTab = useUi((s) => s.logTab)
   const setLogTab = useUi((s) => s.setLogTab)
   const projectId = useUi((s) => s.projectId)
+  const prefs = usePrefs()
+  const worktrees = useWorktrees(projectId, Boolean(projectId))
+  const focused = projects.find((item) => item.id === projectId)
+  const aiCwd = focused
+    ? pickWorktree(focused.repoPath, prefs.data?.repos[focused.id]?.worktreePath, worktrees.data ?? [])
+    : null
   const bodyRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -454,8 +461,8 @@ export function LogPanel({ projects }: { projects: Project[] }) {
             <option value="cmd">CMD</option>
           </select>
           <AiTerminalMenu
-            cwd={projects.find((item) => item.id === projectId)?.repoPath ?? null}
-            projectName={projects.find((item) => item.id === projectId)?.name ?? null}
+            cwd={aiCwd}
+            projectName={focused?.name ?? null}
             dropUp={logDock === 'bottom'}
             openShell={openAiShell}
           />

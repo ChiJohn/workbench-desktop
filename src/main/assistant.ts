@@ -6,6 +6,7 @@ import { ReportWriterRunner, resolveWriter } from '../core/report/writer'
 import { readScripts } from '../core/runner/packageScripts'
 import { killTree } from '../core/runner/killTree'
 import { AppError } from '../core/result'
+import { resolveRepoPath } from '../core/git/worktrees'
 import { PROJECT_TYPE_LABELS, type AssistantContext, type AssistantTurn, type OpenerKind, type Project } from '../shared/types'
 import type { KnowledgeController } from './knowledge'
 import type { Services } from './services'
@@ -87,6 +88,10 @@ export class AssistantController {
     return (await this.services.registry.current()).projects
   }
 
+  private async workingPath(project: Project): Promise<string> {
+    return resolveRepoPath(this.services.git, project.repoPath, this.services.prefs.get().repos[project.id]?.worktreePath)
+  }
+
   private async project(query: string): Promise<Project> {
     const found = matchProject(await this.projects(), query)
     if ('error' in found) throw new AppError('ASSISTANT_PROJECT', found.error)
@@ -103,7 +108,7 @@ export class AssistantController {
       if (name === 'repoStatus') {
         const project = await this.project(args.project)
         if (!project.available) return `${project.name} 不可用：${project.unavailableReason ?? ''}`
-        const status = await this.services.git.status(project.repoPath)
+        const status = await this.services.git.status(await this.workingPath(project))
         const commit = status.lastCommit ? `${status.lastCommit.subject}` : '暂无提交'
         return `${project.name}｜分支 ${status.branch ?? '(detached)'}｜改动 ${status.changes}｜领先 ${status.ahead} / 落后 ${status.behind}｜${commit}`
       }
@@ -138,7 +143,7 @@ export class AssistantController {
       const project = await this.project(args.project)
       if (!project.available) return { error: `${project.name} 不可用：${project.unavailableReason ?? ''}` }
       if (name === 'runScript') {
-        const scripts = await readScripts(project.repoPath)
+        const scripts = await readScripts(await this.workingPath(project))
         if (!scripts.scripts[args.script]) return { error: `「${project.name}」没有脚本 ${args.script}` }
       }
       return { summary: summarize(name, { ...args, project: project.name }) }
@@ -155,18 +160,18 @@ export class AssistantController {
     if (name === 'openProject') {
       const opener = args.opener as OpenerKind
       const { terminal } = this.services.prefs.get()
-      await this.services.launcher.open(opener, { repoPath: project.repoPath, terminal })
+      await this.services.launcher.open(opener, { repoPath: await this.workingPath(project), terminal })
       return { text: `已用${args.opener}打开 ${project.name}` }
     }
     if (name === 'gitFetch') {
-      await this.services.git.fetch(project.repoPath)
+      await this.services.git.fetch(await this.workingPath(project))
       return { text: `已对 ${project.name} 执行 git fetch` }
     }
     if (name === 'gitPull') {
-      await this.services.git.pull(project.repoPath)
+      await this.services.git.pull(await this.workingPath(project))
       return { text: `已对 ${project.name} 执行 git pull` }
     }
-    const session = await this.services.runner.start({ projectId: project.id, repoPath: project.repoPath, script: args.script })
+    const session = await this.services.runner.start({ projectId: project.id, repoPath: await this.workingPath(project), script: args.script })
     return { text: `已在 ${project.name} 启动脚本 ${args.script}（${session.runId}），输出在底部日志` }
   }
 }

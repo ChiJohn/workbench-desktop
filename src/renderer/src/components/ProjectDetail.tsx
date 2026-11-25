@@ -16,6 +16,7 @@ import { UaCard } from './UaCard'
 import { ScriptList } from './ScriptList'
 import { HistoryCard } from './HistoryCard'
 import { WorktreeCard } from './WorktreeCard'
+import { WorktreeSwitch } from './WorktreeSwitch'
 
 const OPENER_LABELS: Record<OpenerKind, string> = {
   cursor: 'Cursor IDE',
@@ -146,6 +147,7 @@ export function ProjectDetail({ project, status, prefs }: Props) {
                 <span className="muted">读取状态…</span>
               )}
             </div>
+            <WorktreeSwitch projectId={project.id} repoPath={project.repoPath} />
             {r?.ok && (
               <div className="last-commit">
                 {r.data.lastCommit ? (
@@ -238,11 +240,22 @@ export function ProjectDetail({ project, status, prefs }: Props) {
                     <option value="" disabled>
                       {branches.isLoading ? '加载分支…' : '选择基分支'}
                     </option>
-                    {(branches.data?.local ?? []).map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
+                    <optgroup label="本地">
+                      {(branches.data?.local ?? []).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {(branches.data?.remote?.length ?? 0) > 0 && (
+                      <optgroup label="远程">
+                        {branches.data?.remote.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <input
                     autoFocus
@@ -268,7 +281,7 @@ export function ProjectDetail({ project, status, prefs }: Props) {
                 小程序根目录
                 <input
                   className="mono"
-                  placeholder="留空则自动查找 project.config.json"
+                  placeholder="相对当前项目目录，如 apps/Travel/dist；留空则自动查找"
                   defaultValue={repoPrefs.miniprogramRoot ?? ''}
                   key={project.id}
                   onBlur={(e) => {

@@ -1,4 +1,5 @@
 export const DEFAULT_COMMAND_HOTKEY = 'CommandOrControl+P'
+export const DEFAULT_TODO_HOTKEY = 'CommandOrControl+Alt+T'
 
 export interface KeyChord {
   key: string

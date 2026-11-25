@@ -6,6 +6,7 @@ import type {
   MulticaDispatchResult,
   MulticaIssue,
   MulticaIssueDetail,
+  MulticaLocalCatalog,
   MulticaOverview,
   MulticaProjectSyncResult,
   MulticaWebProjects,
@@ -67,6 +68,7 @@ import type {
   VaultInitResult,
   WorktreeChange,
   GitStashEntry,
+  GitWorktree,
   HistoryPage,
   HistoryQuery,
   HistoryRefs,
@@ -85,6 +87,7 @@ export const Channels = {
   gitBranches: 'git.branches',
   gitCheckout: 'git.checkout',
   gitCreateBranch: 'git.createBranch',
+  gitWorktrees: 'git.worktrees',
   runnerScripts: 'runner.scripts',
   runnerStart: 'runner.start',
   runnerStop: 'runner.stop',
@@ -160,6 +163,7 @@ export const Channels = {
   multicaSyncProjects: 'multica.syncProjects',
   multicaWebProjects: 'multica.webProjects',
   multicaWebIssues: 'multica.webIssues',
+  multicaLocalCatalog: 'multica.localCatalog',
   reportCollect: 'report.collect',
   reportGenerate: 'report.generate',
   reportCancel: 'report.cancel',
@@ -213,6 +217,7 @@ export const Events = {
   reportOpen: 'report:open',
   knowledgeProgress: 'knowledge:progress',
   vaultSearchOpen: 'vaultSearch:open',
+  todoCompose: 'todo:compose',
   multicaOpen: 'multica:open',
   multicaProject: 'multica:project',
   multicaIssue: 'multica:issue',
@@ -240,6 +245,7 @@ export interface WorkbenchApi {
     branches(projectId: string): Promise<Result<BranchList>>
     checkout(projectId: string, branch: string): Promise<Result<null>>
     createBranch(projectId: string, branch: string, startPoint: string): Promise<Result<null>>
+    worktrees(projectId: string): Promise<Result<GitWorktree[]>>
     changes(projectId: string): Promise<Result<WorktreeChange[]>>
     diff(projectId: string, path: string): Promise<Result<string>>
     commit(projectId: string, files: string[], message: string): Promise<Result<string>>
@@ -275,6 +281,8 @@ export interface WorkbenchApi {
     webProjects(pageUrl?: string): Promise<Result<MulticaWebProjects>>
     /** 内嵌页面上未完成的任务 */
     webIssues(pageUrl?: string): Promise<Result<MulticaIssue[]>>
+    /** 本机 Multica 的项目和智能体，待办派单用这一份 */
+    localCatalog(): Promise<Result<MulticaLocalCatalog>>
   }
   runner: {
     scripts(projectId: string): Promise<Result<ScriptsInfo>>
@@ -438,6 +446,8 @@ export interface WorkbenchApi {
     reportOpen(cb: (kind: ReportKind) => void): Unsubscribe
     knowledgeProgress(cb: (text: string) => void): Unsubscribe
     vaultSearchOpen(cb: () => void): Unsubscribe
+    /** 全局快捷键唤起待办输入 */
+    todoCompose(cb: () => void): Unsubscribe
     /** 新窗口或主框架要打开 Multica 时，改到内嵌面板 */
     multicaOpen(cb: (url: string) => void): Unsubscribe
     /** 内嵌页面打开了某个 Multica 项目 */

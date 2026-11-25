@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildLaunchCommand } from './launchCommand'
-import { ensureCommand, findMiniprogramRoot, runDetached } from './launcherService'
+import { ensureCommand, findMiniprogramRoot, resolveMiniprogramRoot, runDetached } from './launcherService'
 
 const base = { repoPath: 'D:\\job\\code\\hyx-h5', terminal: 'wt' as const }
 
@@ -33,6 +33,46 @@ describe('buildLaunchCommand', () => {
   it('requires the devtools cli to be configured', () => {
     expect(() => buildLaunchCommand('wechat', base)).toThrow(
       expect.objectContaining({ code: 'WECHAT_CLI_NOT_CONFIGURED' })
+    )
+  })
+})
+
+describe('resolveMiniprogramRoot', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'wb-mp-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('joins a relative path onto the project directory', () => {
+    const dist = join(dir, 'apps', 'Travel', 'dist')
+    mkdirSync(dist, { recursive: true })
+    writeFileSync(join(dist, 'project.config.json'), '{}')
+    expect(resolveMiniprogramRoot(dir, 'apps/travel/dist').toLowerCase()).toBe(realpathSync(dist).toLowerCase())
+  })
+
+  it('moves a main-checkout path onto the selected worktree', () => {
+    const main = join(dir, 'main')
+    const work = join(dir, 'work')
+    const mainDist = join(main, 'apps', 'Travel', 'dist')
+    const workDist = join(work, 'apps', 'Travel', 'dist')
+    mkdirSync(mainDist, { recursive: true })
+    mkdirSync(workDist, { recursive: true })
+    writeFileSync(join(mainDist, 'project.config.json'), '{}')
+    writeFileSync(join(workDist, 'project.config.json'), '{}')
+    expect(resolveMiniprogramRoot(work, mainDist, [main, work]).toLowerCase()).toBe(realpathSync(workDist).toLowerCase())
+  })
+
+  it('keeps an absolute path', () => {
+    const dist = join(dir, 'dist')
+    mkdirSync(dist)
+    writeFileSync(join(dist, 'project.config.json'), '{}')
+    expect(resolveMiniprogramRoot(join(dir, 'elsewhere'), dist).toLowerCase()).toBe(realpathSync(dist).toLowerCase())
+  })
+
+  it('rejects a directory that has not been built', () => {
+    expect(() => resolveMiniprogramRoot(dir, 'apps/travel/dist')).toThrow(
+      expect.objectContaining({ code: 'MINIPROGRAM_ROOT_MISSING' })
     )
   })
 })

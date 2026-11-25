@@ -23,6 +23,7 @@ const api: WorkbenchApi = {
     branches: (id) => invoke(Channels.gitBranches, id),
     checkout: (id, branch) => invoke(Channels.gitCheckout, id, branch),
     createBranch: (id, branch, startPoint) => invoke(Channels.gitCreateBranch, id, branch, startPoint),
+    worktrees: (id) => invoke(Channels.gitWorktrees, id),
     changes: (id) => invoke(Channels.gitChanges, id),
     diff: (id, path) => invoke(Channels.gitDiff, id, path),
     commit: (id, files, message) => invoke(Channels.gitCommit, id, files, message),
@@ -49,7 +50,8 @@ const api: WorkbenchApi = {
     launchDesktop: () => invoke(Channels.multicaLaunchDesktop),
     syncProjects: () => invoke(Channels.multicaSyncProjects),
     webProjects: (pageUrl) => invoke(Channels.multicaWebProjects, pageUrl),
-    webIssues: (pageUrl) => invoke(Channels.multicaWebIssues, pageUrl)
+    webIssues: (pageUrl) => invoke(Channels.multicaWebIssues, pageUrl),
+    localCatalog: () => invoke(Channels.multicaLocalCatalog)
   },
   runner: {
     scripts: (id) => invoke(Channels.runnerScripts, id),
@@ -191,6 +193,7 @@ const api: WorkbenchApi = {
     reportOpen: (cb) => subscribe(Events.reportOpen, cb),
     knowledgeProgress: (cb) => subscribe(Events.knowledgeProgress, cb),
     vaultSearchOpen: (cb) => subscribe(Events.vaultSearchOpen, cb),
+    todoCompose: (cb) => subscribe(Events.todoCompose, cb),
     multicaOpen: (cb) => subscribe<string>(Events.multicaOpen, cb),
     multicaProject: (cb) => subscribe<string>(Events.multicaProject, cb),
     multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),

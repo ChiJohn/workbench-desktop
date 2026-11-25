@@ -5,6 +5,7 @@ import type {
   MulticaDispatchResult,
   MulticaIssue,
   MulticaIssueDetail,
+  MulticaLocalCatalog,
   MulticaOverview,
   MulticaPrefs,
   MulticaProjectSyncResult,
@@ -14,6 +15,7 @@ import type {
   MulticaWorkspace,
   TapdKind
 } from '../../shared/types'
+import { DEFAULT_MULTICA_WEB_URL, multicaIssuePage } from '../../shared/multicaWeb'
 import { formatDate } from '../../shared/reportPeriod'
 import { mapLimit } from '../concurrency'
 import { AppError } from '../result'
@@ -273,9 +275,19 @@ export class MulticaService {
     }
   }
 
-  /** 手动待办派单：不写 TAPD 关联 */
+  /** 本机 Docker 上的工作区、项目和智能体。待办派单固定走这里，不跟当前打开的云端页面。 */
+  async localCatalog(): Promise<MulticaLocalCatalog> {
+    const { ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
+    return {
+      workspace: ctx.workspace,
+      agents: [...ctx.agents].map(([id, name]) => ({ id, name })),
+      projects: [...ctx.projects.values()]
+    }
+  }
+
+  /** 手动待办派单：建在本机 Multica，不写 TAPD 关联 */
   async createIssue(input: { title: string; description: string; projectId: string | null; agentId: string | null }): Promise<MulticaIssue> {
-    const meta = await this.loadMeta()
+    const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
     const raw = await this.cli.withTempFile(input.description, (name, cwd) =>
       this.cli.json<RawIssue>(
         [
@@ -288,10 +300,11 @@ export class MulticaService {
           ...(input.projectId ? ['--project', input.projectId] : []),
           ...(input.agentId ? ['--assignee-id', input.agentId] : [])
         ],
-        { workspaceId: meta.workspace.id, cwd }
+        { ...opts, cwd }
       )
     )
-    return this.toIssue(raw, this.context(meta))
+    const issue = this.toIssue(raw, ctx)
+    return { ...issue, url: multicaIssuePage(DEFAULT_MULTICA_WEB_URL, issue.identifier, ctx.workspace.slug) }
   }
 
   async comment(id: string, text: string, pageUrl?: string): Promise<void> {

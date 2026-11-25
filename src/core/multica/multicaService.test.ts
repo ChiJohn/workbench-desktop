@@ -230,10 +230,27 @@ describe('MulticaService dispatch', () => {
     })
     const created = await s.createIssue({ title: '核对退款', description: '核对退款接口', projectId: null, agentId: 'a1' })
     expect(created.identifier).toBe('JINB-4')
+    expect(created.url).toBe('http://localhost:3000/jinbi/issues/JINB-4')
     const create = calls.find((c) => c.args[1] === 'create')!
     expect(create.args).toEqual(['issue', 'create', '--title', '核对退款', '--description-file', 'body.md', '--assignee-id', 'a1'])
     expect(create.body).toBe('核对退款接口')
     expect(calls.some((c) => c.args.includes('metadata'))).toBe(false)
+  })
+
+  it('creates the manual todo on the local profile, not the cloud fallback', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'issue create': () => issue(4, 'todo')
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : 'desktop-api.multica.ai')
+    })
+    await s.createIssue({ title: '核对退款', description: '核对退款接口', projectId: 'p1', agentId: 'a1' })
+    const touched = f.calls.filter((call) => call.args[0] === 'workspace' || call.args[0] === 'project' || call.args[0] === 'agent' || call.args[1] === 'create')
+    expect(touched.length).toBeGreaterThan(0)
+    expect(touched.every((call) => call.profile === 'local')).toBe(true)
   })
 
   it('reports a warning when tapd_key cannot be written', async () => {

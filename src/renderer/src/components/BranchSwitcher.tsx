@@ -8,6 +8,27 @@ interface Props {
   branch: string | null
 }
 
+function BranchRow({ name, active, onChoose }: { name: string; active: boolean; onChoose(name: string): void }) {
+  return (
+    <div className={`dropdown-item-row${active ? ' active' : ''}`}>
+      <button className="dropdown-item mono" type="button" onClick={() => onChoose(name)}>
+        {name}
+      </button>
+      <button
+        className="icon-btn branch-copy-btn"
+        type="button"
+        title={`复制 ${name}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          void copyBranchName(name)
+        }}
+      >
+        ⧉
+      </button>
+    </div>
+  )
+}
+
 async function copyBranchName(name: string | null) {
   if (!name) return
   try {
@@ -34,7 +55,10 @@ export function BranchSwitcher({ projectId, projectName, branch }: Props) {
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
-  const list = (branches.data?.local ?? []).filter((b) => b.toLowerCase().includes(filter.trim().toLowerCase()))
+  const query = filter.trim().toLowerCase()
+  const match = (name: string) => name.toLowerCase().includes(query)
+  const local = (branches.data?.local ?? []).filter(match)
+  const remote = (branches.data?.remote ?? []).filter(match)
 
   const choose = (name: string) => {
     setOpen(false)
@@ -65,25 +89,14 @@ export function BranchSwitcher({ projectId, projectName, branch }: Props) {
           <div className="dropdown-list">
             {branches.isLoading && <div className="hint">加载中…</div>}
             {branches.error && <div className="error-text">{branches.error.message}</div>}
-            {list.map((name) => (
-              <div key={name} className={`dropdown-item-row${name === branch ? ' active' : ''}`}>
-                <button className="dropdown-item mono" type="button" onClick={() => choose(name)}>
-                  {name}
-                </button>
-                <button
-                  className="icon-btn branch-copy-btn"
-                  type="button"
-                  title={`复制 ${name}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void copyBranchName(name)
-                  }}
-                >
-                  ⧉
-                </button>
-              </div>
+            {local.map((name) => (
+              <BranchRow key={name} name={name} active={name === branch} onChoose={choose} />
             ))}
-            {branches.data && list.length === 0 && <div className="hint">没有匹配的分支</div>}
+            {remote.length > 0 && <div className="dropdown-label">远程</div>}
+            {remote.map((name) => (
+              <BranchRow key={name} name={name} active={name === branch} onChoose={choose} />
+            ))}
+            {branches.data && local.length === 0 && remote.length === 0 && <div className="hint">没有匹配的分支</div>}
           </div>
         </div>
       )}

@@ -73,6 +73,14 @@ export interface LastCommit {
   timestamp: number
 }
 
+export interface GitWorktree {
+  path: string
+  /** detached HEAD 时为 null */
+  branch: string | null
+  detached: boolean
+  bare: boolean
+}
+
 export interface RepoStatus {
   /** detached HEAD 时为 null */
   branch: string | null
@@ -86,6 +94,7 @@ export interface RepoStatus {
 export interface BranchList {
   current: string | null
   local: string[]
+  remote: string[]
 }
 
 export interface HistoryCommit {
@@ -216,6 +225,8 @@ export interface RepoPrefs {
   defaultOpener?: OpenerKind
   /** 覆盖自动探测的小程序根目录 */
   miniprogramRoot?: string
+  /** 当前查看的 git worktree。空着表示登记的仓库目录 */
+  worktreePath?: string
   /** 构建脚本名 → 别名 / 隐藏 */
   releaseEnvs?: Record<string, ReleaseEnvOverride>
   lastUploadVersion?: string
@@ -367,6 +378,8 @@ export interface Prefs {
   commandHotkey?: string
   /** Electron accelerator 格式。空字符串表示不注册 Vault 搜索快捷键 */
   vaultSearchHotkey?: string
+  /** Electron accelerator 格式。空字符串表示不注册新建待办快捷键 */
+  todoHotkey?: string
   terminal: 'wt' | 'powershell'
   /** 开机自动启动并隐藏到托盘 */
   autoLaunch?: boolean
@@ -623,6 +636,13 @@ export interface MulticaWorkspace {
 
 export interface MulticaWebProjects {
   slug: string
+  projects: MulticaProject[]
+}
+
+/** 本机 Multica 的工作区、智能体和项目，供待办派单使用 */
+export interface MulticaLocalCatalog {
+  workspace: MulticaWorkspace
+  agents: MulticaAgent[]
   projects: MulticaProject[]
 }
 

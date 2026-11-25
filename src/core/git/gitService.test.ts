@@ -60,7 +60,7 @@ describe('GitService', () => {
     initRepo(repo)
     commit(repo, 'a.txt', 'init')
     await git.createBranch(repo, 'feature/x', 'main')
-    expect(await git.branches(repo)).toEqual({ current: 'feature/x', local: ['feature/x', 'main'] })
+    expect(await git.branches(repo)).toEqual({ current: 'feature/x', local: ['feature/x', 'main'], remote: [] })
     await git.checkout(repo, 'main')
     expect((await git.status(repo)).branch).toBe('main')
   })
@@ -79,6 +79,30 @@ describe('GitService', () => {
     const mainTip = sh(repo, 'rev-parse', 'main').trim()
     expect(tip).toBe(baseTip)
     expect(tip).not.toBe(mainTip)
+  })
+
+  it('lists remote branches and checks one out as a local tracking branch', async () => {
+    const remote = join(root, 'remote.git')
+    sh(root, 'init', '-q', '--bare', '-b', 'main', remote)
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    sh(repo, 'remote', 'add', 'origin', remote)
+    sh(repo, 'push', '-q', '-u', 'origin', 'main')
+    sh(repo, 'switch', '-q', '-c', 'topic')
+    commit(repo, 'b.txt', 'topic')
+    sh(repo, 'push', '-q', '-u', 'origin', 'topic')
+    sh(repo, 'switch', '-q', 'main')
+    sh(repo, 'branch', '-q', '-D', 'topic')
+
+    const listed = await git.branches(repo)
+    expect(listed.local).toEqual(['main'])
+    expect(listed.remote).toEqual(expect.arrayContaining(['origin/main', 'origin/topic']))
+    expect(listed.remote).not.toContain('origin/HEAD')
+
+    await git.checkout(repo, 'origin/topic')
+    expect((await git.status(repo)).branch).toBe('topic')
+    expect((await git.status(repo)).upstream).toBe('origin/topic')
   })
 
   it('refuses to switch branches with uncommitted tracked changes', async () => {

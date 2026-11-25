@@ -36,7 +36,7 @@ export function parseLastCommit(out: string): LastCommit | null {
 
 /** 解析 `git branch --format=%(HEAD)%00%(refname:short)` 的输出 */
 export function parseBranchList(out: string): BranchList {
-  const result: BranchList = { current: null, local: [] }
+  const result: BranchList = { current: null, local: [], remote: [] }
   for (const line of out.split(/\r?\n/)) {
     if (!line) continue
     const [mark, name] = line.split('\u0000')

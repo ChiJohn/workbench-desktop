@@ -52,6 +52,13 @@ describe('PrefsStore', () => {
     })
   })
 
+  it('drops a blank worktree path and keeps the other repo prefs', () => {
+    const store = new PrefsStore(file, defaults)
+    store.update({ repos: { a: { pinned: true, worktreePath: 'D:\\job\\code\\app-pay' } } })
+    const next = store.update({ repos: { a: { worktreePath: '' } } })
+    expect(next.repos.a).toEqual({ pinned: true })
+  })
+
   it('merges tapd repo mappings per key and drops empty values', () => {
     const store = new PrefsStore(file, defaults)
     store.update({ tapd: { disabledWorkspaces: ['1'], iterationRepos: { it1: 'a', it2: 'b' }, itemRepos: { 'bug:1': 'a' } } })

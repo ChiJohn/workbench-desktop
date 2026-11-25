@@ -22,7 +22,7 @@ export interface ViewBounds {
 export class MulticaPanel {
   private view: WebContentsView | null = null
   private shown = false
-  /** 搜索、设置这类全屏层在页面里，独立页面会盖住它们。 */
+  /** 弹窗和浮层在页面里，独立页面会盖住它们，重叠时先藏起来。 */
   private covered = false
 
   constructor(

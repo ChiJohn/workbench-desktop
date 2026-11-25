@@ -29,12 +29,14 @@ export const qk = {
   tapdDetail: (key: string) => ['tapdDetail', key] as const,
   multica: ['multica'] as const,
   multicaWeb: ['multicaWeb'] as const,
+  multicaLocal: ['multicaLocal'] as const,
   multicaWebIssues: (origin = '') => ['multicaWebIssues', origin] as const,
   multicaIssue: (id: string, origin = '') => ['multicaIssue', id, origin] as const,
   multicaByTapd: (key: string) => ['multicaByTapd', key] as const,
   gitChanges: (id: string) => ['gitChanges', id] as const,
   gitDiff: (id: string, path: string) => ['gitDiff', id, path] as const,
   gitStashes: (id: string) => ['gitStashes', id] as const,
+  worktrees: (id: string) => ['worktrees', id] as const,
   report: (kind: ReportKind, range: ReportRange) => ['report', kind, range.start, range.end] as const
 }
 
@@ -43,6 +45,17 @@ export function useMulticaOverview() {
     queryKey: qk.multica,
     queryFn: () => unwrap(api.multica.overview(false)),
     refetchInterval: 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false
+  })
+}
+
+export function useMulticaLocalCatalog(enabled = true) {
+  return useQuery({
+    queryKey: qk.multicaLocal,
+    queryFn: () => unwrap(api.multica.localCatalog()),
+    enabled,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false
@@ -251,6 +264,32 @@ export function usePrefs() {
 
 export function useScripts(id: string) {
   return useQuery({ queryKey: qk.scripts(id), queryFn: () => unwrap(api.runner.scripts(id)) })
+}
+
+export function useWorktrees(id: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.worktrees(id ?? ''),
+    queryFn: () => unwrap(api.git.worktrees(id ?? '')),
+    enabled: Boolean(id) && enabled
+  })
+}
+
+/** 切换项目正在查看的工作树。空路径回到登记的仓库目录。 */
+export async function selectWorktree(qc: QueryClient, projectId: string, path: string | null): Promise<void> {
+  const prefs = await unwrap(api.settings.set({ repos: { [projectId]: { worktreePath: path ?? '' } } }))
+  qc.setQueryData(qk.prefs, prefs)
+  await refreshStatus(qc, projectId)
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: qk.branches(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.gitChanges(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.gitStashes(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.cnbList(projectId) }),
+    qc.invalidateQueries({ queryKey: ['cnbTriggers', projectId] }),
+    qc.invalidateQueries({ queryKey: qk.releaseInfo(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.scripts(projectId) }),
+    qc.invalidateQueries({ queryKey: ['gitHistory', projectId] }),
+    qc.invalidateQueries({ queryKey: ['gitHistoryRefs', projectId] })
+  ])
 }
 
 export function useBranches(id: string, enabled: boolean) {

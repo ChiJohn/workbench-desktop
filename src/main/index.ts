@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
 import { join } from 'node:path'
+import { DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
 import { Events } from '../shared/ipc'
 import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
@@ -139,6 +140,10 @@ function bootstrap(): void {
     showWindow()
     send(Events.vaultSearchOpen)
   })
+  hotkey.setHandler('todo', () => {
+    showWindow()
+    send(Events.todoCompose)
+  })
 
   const tray = createTray({
     showWindow,
@@ -196,7 +201,8 @@ function bootstrap(): void {
   const hotkeyErrors: string[] = []
   for (const [id, accelerator, label] of [
     ['window', saved.hotkey, '唤起窗口'],
-    ['vaultSearch', saved.vaultSearchHotkey ?? 'CommandOrControl+Shift+K', 'Vault 搜索']
+    ['vaultSearch', saved.vaultSearchHotkey ?? 'CommandOrControl+Shift+K', 'Vault 搜索'],
+    ['todo', saved.todoHotkey ?? DEFAULT_TODO_HOTKEY, '新建待办']
   ] as const) {
     try {
       hotkey.apply(id, accelerator)

@@ -2,6 +2,7 @@ import { mapLimit } from '../core/concurrency'
 import { listCnbBuilds, startCnbBuild } from '../core/cnb/client'
 import { readLocalCnbTriggers } from '../core/cnb/localConfig'
 import { parseCnbRemote } from '../core/cnb/slug'
+import { resolveRepoPath } from '../core/git/worktrees'
 import { AppError } from '../core/result'
 import type { CnbBuildStart, CnbProjectBuilds, CnbSummaryItem, CnbTriggers, Project } from '../shared/types'
 import type { Services } from './services'
@@ -18,9 +19,13 @@ export class CnbController {
     return token
   }
 
+  private async workingPath(project: Project): Promise<string> {
+    return resolveRepoPath(this.services.git, project.repoPath, this.services.prefs.get().repos[project.id]?.worktreePath)
+  }
+
   private async repoOf(project: Project) {
     if (!project.available) return null
-    const remote = await this.services.git.origin(project.repoPath)
+    const remote = await this.services.git.origin(await this.workingPath(project))
     return remote ? parseCnbRemote(remote) : null
   }
 
@@ -36,7 +41,7 @@ export class CnbController {
     const project = await this.services.registry.require(projectId)
     const repo = await this.repoOf(project)
     if (!repo) return { options: [], patterns: [], missing: 'not-cnb' }
-    return readLocalCnbTriggers(project.repoPath, branch.trim())
+    return readLocalCnbTriggers(await this.workingPath(project), branch.trim())
   }
 
   async start(projectId: string, branch: string, name: string): Promise<CnbBuildStart> {

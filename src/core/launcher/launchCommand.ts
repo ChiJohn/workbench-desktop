@@ -6,6 +6,8 @@ export interface LaunchContext {
   terminal: Prefs['terminal']
   wechatDevtoolsCli?: string
   miniprogramRoot?: string
+  /** 登记目录和各个工作树。绝对路径落在其中时，改接到当前目录下。 */
+  pathBases?: string[]
 }
 
 const quote = (p: string) => `"${p}"`

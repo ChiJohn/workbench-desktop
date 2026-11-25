@@ -1,10 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { dirsMatch } from '../../../shared/aiTerminal'
+import { pickWorktree } from '../../../core/git/worktrees'
 import { DEFAULT_COMMAND_HOTKEY, matchAccelerator } from '../../../shared/accelerator'
 import { DEFAULT_QUICK_LINKS } from '../../../shared/quickLinks'
 import type { Prefs, Project, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { TYPE_LABELS } from '../format'
-import { openWith, startScript } from '../queries'
+import { openWith, selectWorktree, startScript, useWorktrees } from '../queries'
 import { useRuns } from '../stores/runs'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
@@ -31,6 +34,9 @@ interface Props {
 export function CommandPalette({ projects, prefs, tapdItems }: Props) {
   const open = useUi((s) => s.commandOpen)
   const setOpen = useUi((s) => s.setCommandOpen)
+  const projectId = useUi((s) => s.projectId)
+  const worktrees = useWorktrees(projectId, open)
+  const qc = useQueryClient()
   const focusProject = useUi((s) => s.focusProject)
   const openWorkspace = useUi((s) => s.openWorkspace)
   const showOverview = useUi((s) => s.showOverview)
@@ -204,8 +210,33 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       })
     }
 
+    const project = projects.find((item) => item.id === projectId)
+    const trees = worktrees.data ?? []
+    if (project && trees.length > 1) {
+      const active = pickWorktree(project.repoPath, prefs?.repos[project.id]?.worktreePath, trees)
+      const main = trees.find((tree) => dirsMatch(tree.path, project.repoPath))?.path ?? trees[0]?.path
+      for (const tree of trees) {
+        const current = dirsMatch(tree.path, active)
+        const name = tree.path.split(/[\\/]/).filter(Boolean).at(-1) ?? tree.path
+        list.push({
+          id: `wt:${tree.path}`,
+          group: '工作树',
+          title: `${project.name} · ${name} · ${tree.branch ?? '游离头'}`,
+          subtitle: tree.path,
+          hint: current ? '当前' : '切换',
+          keywords: `worktree 工作树 ${project.name} ${name} ${tree.branch ?? ''} ${tree.path}`.toLowerCase(),
+          run: () => {
+            if (current) return
+            void selectWorktree(qc, project.id, main && dirsMatch(tree.path, main) ? null : tree.path).catch((error) =>
+              toast.error(error, '切换工作树失败')
+            )
+          }
+        })
+      }
+    }
+
     return list
-  }, [projects, prefs, tapdItems, sessions, focusProject, openWorkspace, showOverview, openSettings])
+  }, [projects, prefs, tapdItems, sessions, focusProject, openWorkspace, showOverview, openSettings, projectId, worktrees.data, qc])
 
   const filtered = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -240,7 +271,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
             autoFocus
             className="cmdk-input"
             value={query}
-            placeholder="搜索项目、常用脚本、TAPD 单子、收藏链接或页面…"
+            placeholder="搜索项目、工作树、常用脚本、TAPD 单子、收藏链接或页面…"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {

@@ -1,19 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
-import type { MulticaOverview, Prefs, TodoItem } from '../../../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_MULTICA_WEB_URL, multicaIssuePage } from '../../../shared/multicaWeb'
+import type { MulticaLocalCatalog, Prefs, TodoItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshMultica, useMulticaOverview, useOpenMulticaIssue, useRegistry } from '../queries'
+import { qk, useMulticaLocalCatalog, useOpenMulticaIssue, useRegistry } from '../queries'
 import { toast } from '../stores/toast'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 
 const DEFAULT_AGENT = '前端开发'
 
-export function TodoPanel({ prefs }: { prefs?: Prefs }) {
-  const overview = useMulticaOverview()
+export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTick?: number }) {
+  const catalog = useMulticaLocalCatalog()
   const registry = useRegistry()
   const openIssue = useOpenMulticaIssue()
   const [items, setItems] = useState<TodoItem[]>([])
   const [draft, setDraft] = useState('')
+  const draftRef = useRef<HTMLInputElement>(null)
   const [dispatching, setDispatching] = useState<TodoItem | null>(null)
   const [terminalTodo, setTerminalTodo] = useState<TodoItem | null>(null)
 
@@ -22,6 +24,12 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
   useEffect(() => {
     void reload().catch((e) => toast.error(e, '读取待办失败'))
   }, [])
+
+  useEffect(() => {
+    if (!composeTick) return
+    const focus = window.setTimeout(() => draftRef.current?.focus(), 0)
+    return () => window.clearTimeout(focus)
+  }, [composeTick])
 
   const add = async () => {
     const text = draft.trim()
@@ -63,10 +71,9 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
             {item.issue ? (
               <button
                 className="btn btn-small btn-ghost"
-                onClick={() => {
-                  const found = overview.data?.issues.find((issue) => issue.identifier === item.issue)
-                  openIssue(item.issue!, found?.url)
-                }}
+                onClick={() =>
+                  openIssue(item.issue!, multicaIssuePage(DEFAULT_MULTICA_WEB_URL, item.issue!, catalog.data?.workspace.slug))
+                }
               >
                 {item.issue}
               </button>
@@ -75,7 +82,7 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
                 <button className="btn btn-small" onClick={() => setTerminalTodo(item)} title="在底部终端拉起 AI 处理">
                   终端 AI
                 </button>
-                <button className="btn btn-small" disabled={!overview.data} onClick={() => setDispatching(item)}>
+                <button className="btn btn-small" disabled={!catalog.data} onClick={() => setDispatching(item)}>
                   派单
                 </button>
               </>
@@ -87,6 +94,7 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
         ))}
       </div>
       <input
+        ref={draftRef}
         className="todo-input"
         value={draft}
         placeholder="添加待办，回车保存"
@@ -95,10 +103,11 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
           if (e.key === 'Enter') void add()
         }}
       />
-      {dispatching && overview.data && (
+      {catalog.error && <p className="error-text">{catalog.error.message}</p>}
+      {dispatching && catalog.data && (
         <TodoDispatch
           item={dispatching}
-          overview={overview.data}
+          catalog={catalog.data}
           prefs={prefs}
           onClose={() => setDispatching(null)}
           onDone={async (next) => {
@@ -121,19 +130,19 @@ export function TodoPanel({ prefs }: { prefs?: Prefs }) {
 
 function TodoDispatch({
   item,
-  overview,
+  catalog,
   prefs,
   onClose,
   onDone
 }: {
   item: TodoItem
-  overview: MulticaOverview
+  catalog: MulticaLocalCatalog
   prefs?: Prefs
   onClose(): void
   onDone(items: TodoItem[]): void
 }) {
   const qc = useQueryClient()
-  const { agents, projects } = overview
+  const { agents, projects } = catalog
   const lastAgent = prefs?.multica?.lastAgentId
   const [title, setTitle] = useState(item.text)
   const [description, setDescription] = useState(item.text)
@@ -155,9 +164,9 @@ function TodoDispatch({
           agentId: agentId || null
         })
       )
-      toast.success('已派单', title.trim() || item.text)
+      toast.success('已派到本机', title.trim() || item.text)
       await qc.invalidateQueries({ queryKey: qk.prefs })
-      await refreshMultica(qc, false)
+      await qc.invalidateQueries({ queryKey: qk.multicaLocal })
       onDone(next)
     } catch (e) {
       toast.error(e, '派单失败')
@@ -183,7 +192,7 @@ function TodoDispatch({
           />
         </label>
         <label>
-          <span>multica 项目（{overview.workspace.name}）</span>
+          <span>本机项目（{catalog.workspace.name}）</span>
           <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
             <option value="">不归属项目</option>
             {projects.map((p) => (

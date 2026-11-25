@@ -58,6 +58,7 @@ export class PrefsStore {
     const repos = { ...this.prefs.repos }
     for (const [id, entry] of Object.entries(patch.repos ?? {})) {
       repos[id] = { ...repos[id], ...entry }
+      if (!repos[id].worktreePath) delete repos[id].worktreePath
     }
     const tapd = patch.tapd ? mergeTapd(this.prefs.tapd ?? {}, patch.tapd) : this.prefs.tapd
     const multica = patch.multica ? mergeMultica(this.prefs.multica ?? {}, patch.multica) : this.prefs.multica

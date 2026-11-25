@@ -56,11 +56,11 @@ describe('parseLastCommit', () => {
 describe('parseBranchList', () => {
   it('marks the current branch and drops the detached pseudo entry', () => {
     const out = ' \u0000dev\n*\u0000main\n \u0000feature/x\n'
-    expect(parseBranchList(out)).toEqual({ current: 'main', local: ['dev', 'main', 'feature/x'] })
+    expect(parseBranchList(out)).toEqual({ current: 'main', local: ['dev', 'main', 'feature/x'], remote: [] })
   })
 
   it('reports null current branch when detached', () => {
     const out = '*\u0000(HEAD detached at abc123)\n \u0000main\n'
-    expect(parseBranchList(out)).toEqual({ current: null, local: ['main'] })
+    expect(parseBranchList(out)).toEqual({ current: null, local: ['main'], remote: [] })
   })
 })

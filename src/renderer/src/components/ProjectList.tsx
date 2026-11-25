@@ -65,7 +65,8 @@ export function ProjectList({ projects, status, prefs }: Props) {
           <section key={g.key}>
             <h3 className="group-title">{g.label}</h3>
             {g.items.map((p) => {
-              const ai = Object.values(shells).find((session) => session.status === 'running' && session.ai && dirsMatch(session.cwd, p.repoPath))
+              const dir = prefs?.repos[p.id]?.worktreePath || p.repoPath
+              const ai = Object.values(shells).find((session) => session.status === 'running' && session.ai && dirsMatch(session.cwd, dir))
               return (
               <button
                 key={p.id}

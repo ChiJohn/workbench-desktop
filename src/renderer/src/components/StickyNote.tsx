@@ -10,6 +10,7 @@ const SAVE_DELAY = 1500
 export function StickyNote({ prefs }: { prefs?: Prefs }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'note' | 'todo'>('note')
+  const [composeTick, setComposeTick] = useState(0)
   const [text, setText] = useState('')
   const [dirty, setDirty] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -55,6 +56,16 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
+
+  useEffect(
+    () =>
+      api.on.todoCompose(() => {
+        setOpen(true)
+        setTab('todo')
+        setComposeTick((tick) => tick + 1)
+      }),
+    []
+  )
 
   const drag = useFabDrag('wb.fab.sticky', open, tab)
 
@@ -105,7 +116,7 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
               </div>
             </>
           ) : (
-            <TodoPanel prefs={prefs} />
+            <TodoPanel prefs={prefs} composeTick={composeTick} />
           )}
         </div>
       )}

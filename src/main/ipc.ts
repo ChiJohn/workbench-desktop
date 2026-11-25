@@ -20,10 +20,11 @@ import {
 import { mapLimit } from '../core/concurrency'
 import { desktopExe, multicaRuntimeEnv } from '../core/multica/multicaCli'
 import { dispatchDescription } from '../core/multica/multicaService'
+import { resolveRepoPath } from '../core/git/worktrees'
 import { AppError, wrap } from '../core/result'
 import { multicaPanelUrl } from '../shared/multicaWeb'
 import { remoteWebUrl } from '../shared/repoUrl'
-import { findMiniprogramRoot } from '../core/launcher/launcherService'
+import { findMiniprogramRoot, resolveMiniprogramRoot } from '../core/launcher/launcherService'
 import { buildReleaseInfo } from '../core/release/releaseInfo'
 import { readScripts } from '../core/runner/packageScripts'
 import { initVault } from '../core/vault/initVault'
@@ -131,13 +132,22 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     card: (id) => findCard(prefs.get().vaultPath, id),
     createCard: (item, description, project) => createCard({ vaultPath: prefs.get().vaultPath, project, item, description })
   })
-  const repoPath = async (id: string) => (await registry.require(id)).repoPath
+  const repoPath = async (id: string) => {
+    const project = await registry.require(id)
+    return resolveRepoPath(git, project.repoPath, prefs.get().repos[id]?.worktreePath)
+  }
+  const checkoutBases = async (registered: string) => {
+    const trees = await git.worktrees(registered).catch(() => [])
+    return [registered, ...trees.map((tree) => tree.path)]
+  }
 
   handle(Channels.registryList, () => registry.load())
 
   handle(Channels.gitStatusAll, async (): Promise<StatusMap> => {
     const projects = await availableProjects(services)
-    const results = await mapLimit(projects, STATUS_CONCURRENCY, (p) => wrap(() => git.status(p.repoPath)))
+    const results = await mapLimit(projects, STATUS_CONCURRENCY, (p) =>
+      wrap(async () => git.status(await resolveRepoPath(git, p.repoPath, prefs.get().repos[p.id]?.worktreePath)))
+    )
     return Object.fromEntries(projects.map((p, i) => [p.id, results[i]]))
   })
   handle(Channels.gitStatus, async (id: string) => git.status(await repoPath(id)))
@@ -145,7 +155,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const projects = await availableProjects(services)
     const results = await mapLimit(projects, FETCH_CONCURRENCY, (p) =>
       wrap(async () => {
-        await git.fetch(p.repoPath)
+        await git.fetch(await resolveRepoPath(git, p.repoPath, prefs.get().repos[p.id]?.worktreePath))
         return null
       })
     )
@@ -163,6 +173,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     await git.push(await repoPath(id))
     return null
   })
+  handle(Channels.gitWorktrees, async (id: string) => git.worktrees((await registry.require(id)).repoPath))
   handle(Channels.gitBranches, async (id: string) => git.branches(await repoPath(id)))
   handle(Channels.gitCheckout, async (id: string, branch: string) => {
     await git.checkout(await repoPath(id), branch)
@@ -194,11 +205,13 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       throw new AppError('NOT_MINIAPP', '只有小程序项目可以用微信开发者工具打开')
     }
     const { terminal, wechatDevtoolsCli, repos } = prefs.get()
+    const active = await repoPath(id)
     await launcher.open(opener, {
-      repoPath: project.repoPath,
+      repoPath: active,
       terminal,
       wechatDevtoolsCli,
-      miniprogramRoot: repos[id]?.miniprogramRoot
+      miniprogramRoot: repos[id]?.miniprogramRoot,
+      pathBases: await checkoutBases(project.repoPath)
     })
     return null
   })
@@ -206,19 +219,21 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   const requireMiniapp = async (id: string) => {
     const project = await registry.require(id)
     if (project.type !== 'miniapp') throw new AppError('NOT_MINIAPP', '只有小程序项目可以发版')
-    const override = prefs.get().repos[id]?.miniprogramRoot
-    return { project, root: override ?? (await findMiniprogramRoot(project.repoPath)) }
+    const override = prefs.get().repos[id]?.miniprogramRoot?.trim()
+    const path = await repoPath(id)
+    const root = override ? resolveMiniprogramRoot(path, override, await checkoutBases(project.repoPath)) : await findMiniprogramRoot(path)
+    return { project, root, path }
   }
 
   handle(Channels.releaseInfo, async (id: string) => {
-    const { project, root } = await requireMiniapp(id)
-    const status = await git.status(project.repoPath).catch(() => null)
-    return buildReleaseInfo({ repoPath: project.repoPath, root, repoPrefs: prefs.get().repos[id] ?? {}, status })
+    const { root, path } = await requireMiniapp(id)
+    const status = await git.status(path).catch(() => null)
+    return buildReleaseInfo({ repoPath: path, root, repoPrefs: prefs.get().repos[id] ?? {}, status })
   })
   handle(Channels.releaseStart, async (req: ReleaseRequest) => {
-    const { project, root } = await requireMiniapp(req.projectId)
+    const { root, path } = await requireMiniapp(req.projectId)
     const { wechatDevtoolsCli, wechatDevtoolsToken } = prefs.get()
-    return release.start(req, { repoPath: project.repoPath, root, cli: wechatDevtoolsCli, token: wechatDevtoolsToken })
+    return release.start(req, { repoPath: path, root, cli: wechatDevtoolsCli, token: wechatDevtoolsToken })
   })
   handle(Channels.releaseCancel, async (jobId: string) => {
     await release.cancel(jobId)
@@ -297,7 +312,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       }
     }
 
-    const branch = await git.status(project.repoPath).then((item) => item.branch).catch(() => null)
+    const branch = await git.status(await repoPath(project.id)).then((item) => item.branch).catch(() => null)
     const { cardRel, cardFullPath } = await upsertVaultTerminalTaskCard({
       vaultPath,
       project,
@@ -562,7 +577,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   const backfill = async (detail: Omit<MulticaIssueDetail, 'card'>, project: Project) => {
     let evidence: string | undefined
     try {
-      const status = await git.status(project.repoPath)
+      const status = await git.status(await repoPath(project.id))
       let build: string | null = null
       try {
         const listed = await cnb.list(project.id)
@@ -607,10 +622,11 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const tapdRepoId = item.iterationId ? tapdPrefs?.iterationRepos?.[item.iterationId] : tapdPrefs?.itemRepos?.[item.key]
     const repoId = (req.projectId ? (await multica.project(req.projectId))?.repoId : null) ?? tapdRepoId
     const repo = repoId ? registry.cachedProjects().find((p) => p.id === repoId) : undefined
-    const branch = repo?.available ? await git.status(repo.repoPath).then((item) => item.branch).catch(() => null) : null
+    const workingPath = repo?.available ? await repoPath(repo.id) : null
+    const branch = workingPath ? await git.status(workingPath).then((item) => item.branch).catch(() => null) : null
     const aligned = await align.forDispatch(req.tapdKey, req.align)
     let body = appendAlign(
-      dispatchDescription({ repoPath: repo?.repoPath ?? null, branch, kind: item.kind, url: item.url, body: finalDesc }),
+      dispatchDescription({ repoPath: workingPath, branch, kind: item.kind, url: item.url, body: finalDesc }),
       aligned.designs,
       aligned.contracts
     )
@@ -663,6 +679,10 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.multicaWebIssues, async (pageUrl?: string) => {
     await registry.current().catch(() => null)
     return multica.webIssues(pageUrl)
+  })
+  handle(Channels.multicaLocalCatalog, async () => {
+    await registry.current().catch(() => null)
+    return multica.localCatalog()
   })
   handle(Channels.multicaSyncProjects, async () => {
     await registry.current().catch(() => null)
@@ -737,6 +757,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (safePatch.vaultSearchHotkey !== undefined && safePatch.vaultSearchHotkey !== (prev.vaultSearchHotkey ?? '')) {
       hotkey.apply('vaultSearch', safePatch.vaultSearchHotkey)
     }
+    if (safePatch.todoHotkey !== undefined && safePatch.todoHotkey !== (prev.todoHotkey ?? '')) {
+      hotkey.apply('todo', safePatch.todoHotkey)
+    }
     if (safePatch.autoLaunch !== undefined && safePatch.autoLaunch !== prev.autoLaunch) {
       try {
         app.setLoginItemSettings({ openAtLogin: Boolean(safePatch.autoLaunch), args: ['--hidden'] })
@@ -769,6 +792,13 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (backup.vaultSearchHotkey !== undefined && backup.vaultSearchHotkey !== (prefs.get().vaultSearchHotkey ?? '')) {
       try {
         hotkey.apply('vaultSearch', backup.vaultSearchHotkey)
+      } catch {
+        // ignore hotkey conflict on restore
+      }
+    }
+    if (backup.todoHotkey !== undefined && backup.todoHotkey !== (prefs.get().todoHotkey ?? '')) {
+      try {
+        hotkey.apply('todo', backup.todoHotkey)
       } catch {
         // ignore hotkey conflict on restore
       }
@@ -840,7 +870,8 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       const title = req.title.trim() || item.text
       const rawDesc = req.description?.trim() || item.text
       await registry.current().catch(() => null)
-      const mp = req.projectId ? await multica.project(req.projectId).catch(() => null) : null
+      const catalog = req.projectId ? await multica.localCatalog().catch(() => null) : null
+      const mp = catalog?.projects.find((project) => project.id === req.projectId) ?? null
       const repo = mp?.repoId ? registry.cachedProjects().find((p) => p.id === mp.repoId) : undefined
       const uaLoc = repo ? resolveProjectUaLocation(prefs.get().vaultPath, repo) : null
       const uaContext =

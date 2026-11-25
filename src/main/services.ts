@@ -17,7 +17,7 @@ import { TapdService } from '../core/tapd/tapdService'
 import { TapdTokenStore } from './tapdToken'
 import { ApifoxTokenStore } from './apifoxToken'
 import { CnbTokenStore } from './cnbToken'
-import { DEFAULT_COMMAND_HOTKEY } from '../shared/accelerator'
+import { DEFAULT_COMMAND_HOTKEY, DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
 import type { Prefs } from '../shared/types'
 
 export interface Services {
@@ -41,6 +41,7 @@ function defaultPrefs(): Prefs {
     hotkey: 'CommandOrControl+Alt+W',
     commandHotkey: DEFAULT_COMMAND_HOTKEY,
     vaultSearchHotkey: 'CommandOrControl+Shift+K',
+    todoHotkey: DEFAULT_TODO_HOTKEY,
     terminal: 'wt',
     wechatDevtoolsCli: WECHAT_CLI_CANDIDATES.find((p) => existsSync(p)),
     codeRoot: existsSync('D:\\job\\code') ? 'D:\\job\\code' : undefined,
