@@ -7,6 +7,7 @@ import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { ensureTerminal, focusTerminal } from '../terminals'
+import { FilterSelect } from './FilterSelect'
 import { WRITER_OPTIONS } from './ReportsPage'
 
 const TERMINAL_AI_KEY = 'wb.terminalAiWriter'
@@ -129,13 +130,12 @@ export function TerminalDispatchDialog({
         </label>
         <label>
           <span>目标代码仓库</span>
-          <select value={projectId} disabled={busy} onChange={(e) => setProjectId(e.target.value)}>
-            {availableProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}（{p.repoPath}）
-              </option>
-            ))}
-          </select>
+          <FilterSelect
+            value={projectId}
+            disabled={busy}
+            options={availableProjects.map((p) => ({ value: p.id, label: `${p.name}（${p.repoPath}）`, keywords: p.repoPath }))}
+            onChange={setProjectId}
+          />
         </label>
         <label>
           <span>任务标题</span>

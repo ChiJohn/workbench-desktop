@@ -4,6 +4,7 @@ import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdStatus } from '
 import { clockTime, statusTone } from '../format'
 import { refreshTapdBoard, useSavePrefs } from '../queries'
 import { useUi } from '../stores/ui'
+import { FilterSelect } from './FilterSelect'
 import { TaskDetail } from './TaskDetail'
 
 export const KIND_LABELS: Record<TapdKind, string> = { story: '需求', bug: '缺陷', task: '任务' }
@@ -41,16 +42,13 @@ export function RepoSelect({
   onChange(id: string): void
 }) {
   return (
-    <select className="repo-select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
-      <option value="">未关联仓库</option>
-      {projects
-        .filter((p) => p.available)
-        .map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-    </select>
+    <FilterSelect
+      className="repo-select"
+      value={value ?? ''}
+      emptyLabel="未关联仓库"
+      options={projects.filter((p) => p.available).map((p) => ({ value: p.id, label: p.name, keywords: p.repoPath }))}
+      onChange={onChange}
+    />
   )
 }
 

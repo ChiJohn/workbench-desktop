@@ -251,7 +251,16 @@ h2 {
 .header-actions {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.header-actions .checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .tabs {
@@ -2097,8 +2106,65 @@ textarea.mono {
   margin-left: auto;
 }
 
-.repo-select {
+.filter-select {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.filter-select-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 140px;
+  max-width: 280px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 5px 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-select-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.filter-select-btn span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form .filter-select,
+.form .filter-select-btn {
+  width: 100%;
+  max-width: none;
+}
+
+.repo-select,
+.repo-select .filter-select-btn,
+.knowledge-row .filter-select,
+.knowledge-row .filter-select-btn {
   max-width: 220px;
+}
+
+.dropdown.filter-select-menu {
+  position: fixed;
+  z-index: 80;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  width: auto;
+}
+
+.dropdown-item-row.cursor {
+  background: var(--bg-hover);
 }
 
 .task-row {
@@ -2258,6 +2324,23 @@ textarea.mono {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.65;
+}
+
+.task-picture {
+  display: block;
+  max-width: min(100%, 720px);
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-inset);
+}
+
+.task-picture-link {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 4px 0;
+  white-space: normal;
+  text-align: left;
 }
 
 /* --- 设计与接口 --- */

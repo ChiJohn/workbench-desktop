@@ -5,6 +5,7 @@ import type { MulticaLocalCatalog, Prefs, TodoItem } from '../../../shared/types
 import { api, unwrap } from '../api'
 import { qk, useMulticaLocalCatalog, useOpenMulticaIssue, useRegistry } from '../queries'
 import { toast } from '../stores/toast'
+import { FilterSelect } from './FilterSelect'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 
 const DEFAULT_AGENT = '前端开发'
@@ -193,14 +194,12 @@ function TodoDispatch({
         </label>
         <label>
           <span>本机项目（{catalog.workspace.name}）</span>
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">不归属项目</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
+          <FilterSelect
+            value={projectId}
+            emptyLabel="不归属项目"
+            options={projects.map((p) => ({ value: p.id, label: p.title }))}
+            onChange={setProjectId}
+          />
         </label>
         <label>
           <span>智能体</span>

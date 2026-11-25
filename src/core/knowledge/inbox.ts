@@ -43,8 +43,12 @@ export function classifyInbox(name: string, text: string): { category: string; t
   return { category, title: titleFrom(name, text) }
 }
 
-export function inboxBody(filePath: string, category: string, recognition: InboxRecognition, image: boolean): string {
+export function inboxBody(filePath: string, category: string, recognition: InboxRecognition, image: boolean, ocr = false): string {
   const lines = [`![[${filePath}]]`, '', '## 分类', '', category]
+  if (image && !ocr) {
+    lines.push('', '图片已归档，没有做文字和图意识别。')
+    return lines.join('\n')
+  }
   if (image || recognition.text.trim()) {
     lines.push('', '## 识别', '', recognition.text.trim() || '（没有识别出文字）')
   }
@@ -57,7 +61,8 @@ export async function ingestDroppedFile(
   vault: string,
   sourcePath: string,
   recognizeImage: (savedPath: string) => Promise<InboxRecognition>,
-  now = new Date()
+  now = new Date(),
+  options: { ocr?: boolean } = {}
 ): Promise<InboxItem> {
   const info = await stat(sourcePath).catch(() => null)
   if (!info) throw new AppError('INBOX_MISSING', '文件不存在')
@@ -74,9 +79,10 @@ export async function ingestDroppedFile(
   await copyFile(sourcePath, saved)
   const filePath = `${INBOX_DIR}/${day}/${storedName}`
 
+  const ocr = options.ocr === true
   let recognition: InboxRecognition = { text: '', meaning: '' }
   if (IMAGE_EXT.has(ext)) {
-    recognition = await recognizeImage(saved)
+    recognition = ocr ? await recognizeImage(saved) : { text: '', meaning: '', warning: '已关闭图片识别，只归档' }
   } else if (TEXT_EXT.has(ext)) {
     recognition = { text: await readTextExcerpt(saved), meaning: '' }
   } else if (!DOC_EXT.has(ext) && !SHEET_EXT.has(ext)) {
@@ -95,7 +101,7 @@ export async function ingestDroppedFile(
     renderKnowledge({
       title,
       sources: [filePath],
-      body: inboxBody(filePath, category, recognition, IMAGE_EXT.has(ext)),
+      body: inboxBody(filePath, category, recognition, IMAGE_EXT.has(ext), ocr),
       created
     }),
     created,

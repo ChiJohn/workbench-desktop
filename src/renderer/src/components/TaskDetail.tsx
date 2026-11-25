@@ -1,10 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { descriptionParts, isTapdImageUrl } from '../../../core/tapd/descriptionParts'
 import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
 import { ApiError, api, unwrap } from '../api'
 import { statusTone } from '../format'
-import { qk, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaOverview, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
+import { qk, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaLocalCatalog, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
@@ -25,6 +26,40 @@ function displayId(kind: TapdKind, id: string, workspaceId: string): string | nu
   return tapdShortId(id, workspaceId)
 }
 
+function TaskPicture({ url, workspaceId }: { url: string; workspaceId: string }) {
+  const tapd = isTapdImageUrl(url)
+  const [broken, setBroken] = useState(false)
+  const image = useQuery({
+    queryKey: ['tapdImage', workspaceId, url],
+    queryFn: () => unwrap(api.tapd.image(url, workspaceId)),
+    enabled: tapd,
+    staleTime: 10 * 60_000,
+    retry: false
+  })
+  if (tapd && image.data) return <img className="task-picture" src={`data:${image.data.mime};base64,${image.data.base64}`} alt="" />
+  if (!tapd && !broken) return <img className="task-picture" src={url} alt="" onError={() => setBroken(true)} />
+  return (
+    <button className="btn btn-ghost task-picture-link" type="button" onClick={() => void api.app.openExternal(url)}>
+      {tapd && image.isPending ? '图片加载中…' : `[图片] ${url}`}
+    </button>
+  )
+}
+
+function TaskDescription({ text, workspaceId }: { text: string; workspaceId: string }) {
+  if (!text.trim()) return <div className="task-desc"><span className="muted">（无描述）</span></div>
+  return (
+    <div className="task-desc">
+      {descriptionParts(text).map((part, index) =>
+        part.kind === 'text' ? (
+          <span key={index}>{part.text}</span>
+        ) : (
+          <TaskPicture key={`${part.url}-${index}`} url={part.url} workspaceId={workspaceId} />
+        )
+      )}
+    </div>
+  )
+}
+
 function linkedRepo(item: TapdItem, prefs?: Prefs): string | undefined {
   return item.iterationId ? prefs?.tapd?.iterationRepos?.[item.iterationId] : prefs?.tapd?.itemRepos?.[item.key]
 }
@@ -41,7 +76,7 @@ function DispatchButton({
   prefs?: Prefs
 }) {
   const existing = useMulticaByTapd(item.key)
-  const overview = useMulticaOverview()
+  const catalog = useMulticaLocalCatalog()
   const openIssue = useOpenMulticaIssue()
   const draft = useUi((s) => s.dispatchDraft)
   const [open, setOpen] = useState(false)
@@ -54,11 +89,11 @@ function DispatchButton({
       useUi.getState().clearDispatchDraft()
       return
     }
-    if (existing.isPending || !overview.data) return
+    if (existing.isPending || !catalog.data) return
     setInitialTitle(draft.title)
     setOpen(true)
     useUi.getState().clearDispatchDraft()
-  }, [draft, item.key, existing.data, existing.isPending, overview.data])
+  }, [draft, item.key, existing.data, existing.isPending, catalog.data])
 
   if (existing.data) {
     return (
@@ -67,23 +102,23 @@ function DispatchButton({
       </button>
     )
   }
-  const error = existing.error ?? overview.error
+  const error = existing.error ?? catalog.error
   return (
     <>
       <button
         className="btn"
-        disabled={existing.isPending || !overview.data}
-        title={error ? `multica 不可用：${error.message}` : undefined}
+        disabled={existing.isPending || !catalog.data}
+        title={error ? `本机 Multica 不可用：${error.message}` : undefined}
         onClick={() => setOpen(true)}
       >
         派给智能体
       </button>
-      {open && overview.data && (
+      {open && catalog.data && (
         <DispatchDialog
           item={item}
           initialDescription={description}
           repoId={repoId}
-          overview={overview.data}
+          catalog={catalog.data}
           prefs={prefs}
           initialTitle={initialTitle}
           onClose={() => setOpen(false)}
@@ -304,7 +339,7 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
       )}
 
       <h3>描述</h3>
-      <div className="task-desc">{description || <span className="muted">（无描述）</span>}</div>
+      <TaskDescription text={description} workspaceId={item.workspaceId} />
       <AlignSection tapdKey={item.key} />
 
       {confirming && (

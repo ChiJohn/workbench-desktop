@@ -95,6 +95,11 @@ export class KnowledgeController {
     return this.services.prefs.get()
   }
 
+  /** 只有明确打开才识别图片 */
+  private inboxOptions(): { ocr: boolean } {
+    return { ocr: this.prefs.knowledge?.ocr === true }
+  }
+
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.chain.then(fn, fn)
     this.chain = run.then(
@@ -174,7 +179,7 @@ export class KnowledgeController {
     const items: InboxItem[] = []
     for (const source of list) {
       try {
-        items.push(await ingestDroppedFile(vault, source, recognizeImage))
+        items.push(await ingestDroppedFile(vault, source, recognizeImage, new Date(), this.inboxOptions()))
       } catch (error) {
         const message = error instanceof AppError ? error.message : error instanceof Error ? error.message : String(error)
         items.push({ name: basename(source), category: '', title: '', notePath: '', filePath: '', error: message })
@@ -202,7 +207,7 @@ export class KnowledgeController {
       const file = join(dir, `截图-${stamp}.${ext}`)
       try {
         await writeFile(file, buf)
-        return await ingestDroppedFile(vault, file, recognizeImage, now)
+        return await ingestDroppedFile(vault, file, recognizeImage, now, this.inboxOptions())
       } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => undefined)
       }
@@ -214,7 +219,7 @@ export class KnowledgeController {
       const file = join(dir, `剪贴板-${stamp}.txt`)
       try {
         await writeFile(file, text, 'utf8')
-        return await ingestDroppedFile(vault, file, recognizeImage, now)
+        return await ingestDroppedFile(vault, file, recognizeImage, now, this.inboxOptions())
       } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => undefined)
       }

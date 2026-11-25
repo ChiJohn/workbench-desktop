@@ -84,6 +84,7 @@ const api: WorkbenchApi = {
     setToken: (token) => invoke(Channels.tapdSetToken, token),
     board: (force) => invoke(Channels.tapdBoard, force),
     detail: (key) => invoke(Channels.tapdDetail, key),
+    image: (url, workspaceId) => invoke(Channels.tapdImage, url, workspaceId),
     transition: (key, to, comment) => invoke(Channels.tapdTransition, key, to, comment),
     createCard: (key, projectId) => invoke(Channels.tapdCreateCard, key, projectId),
     openCard: (relPath) => invoke(Channels.tapdOpenCard, relPath),

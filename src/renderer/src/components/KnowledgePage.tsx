@@ -4,12 +4,13 @@ import { UA_PLUGIN_INSTALL_CMD } from '../../../core/ua/viewerUrl'
 import type { InboxItem, KnowledgeSearchGroup, Project } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { localTime } from '../format'
-import { qk } from '../queries'
+import { qk, usePrefs, useSavePrefs } from '../queries'
 import { useKnowledge } from '../stores/knowledge'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { ensureTerminal } from '../terminals'
+import { FilterSelect } from './FilterSelect'
 
 function VaultUaSection() {
   const qc = useQueryClient()
@@ -207,6 +208,9 @@ export function KnowledgePage({ projects }: { projects: Project[] }) {
   const [over, setOver] = useState(false)
   const [inboxBusy, setInboxBusy] = useState(false)
   const [inbox, setInbox] = useState<InboxItem[]>([])
+  const prefs = usePrefs()
+  const savePrefs = useSavePrefs()
+  const ocrOn = prefs.data?.knowledge?.ocr === true
 
   const takeFiles = async (files: File[]) => {
     const paths = files.map((file) => api.app.pathForFile(file)).filter(Boolean)
@@ -344,12 +348,29 @@ export function KnowledgePage({ projects }: { projects: Project[] }) {
         <div className="page-header">
           <h2>收件</h2>
           <div className="header-actions">
+            <label className="checkbox-row" title="关闭后截图只归档，不启动文字和图意识别">
+              <input
+                type="checkbox"
+                checked={ocrOn}
+                disabled={inboxBusy || savePrefs.isPending}
+                onChange={(event) => savePrefs.mutate({ knowledge: { ocr: event.target.checked } })}
+              />
+              图片识别
+            </label>
             <button className="btn btn-small" type="button" disabled={inboxBusy} onClick={() => void pasteClipboard()}>
-              {inboxBusy ? '识别归档中…' : '粘贴剪贴板（Ctrl+V）'}
+              {inboxBusy ? (ocrOn ? '识别归档中…' : '归档中…') : '粘贴剪贴板（Ctrl+V）'}
             </button>
           </div>
         </div>
-        <p>{inboxBusy ? '正在识别并归档，图片第一次会慢一些…' : '把图片或文件拖到这里，或直接按 Ctrl+V 粘贴截图/剪贴板文字。识别后按内容归类写进知识库。'}</p>
+        <p>
+          {inboxBusy
+            ? ocrOn
+              ? '正在识别并归档，图片第一次会慢一些…'
+              : '正在归档…'
+            : ocrOn
+              ? '把图片或文件拖到这里，或直接按 Ctrl+V 粘贴截图/剪贴板文字。识别后按内容归类写进知识库。'
+              : '把图片或文件拖到这里，或直接按 Ctrl+V 粘贴截图/剪贴板文字。图片识别已关闭，截图只归档。'}
+        </p>
         {inbox.map((item) => (
           <div key={`${item.name}-${item.notePath || item.error}`} className="inbox-item">
             {item.error ? (
@@ -370,14 +391,14 @@ export function KnowledgePage({ projects }: { projects: Project[] }) {
       <section className="card">
         <h2>问答</h2>
         <div className="knowledge-row">
-          <select value={scope} onChange={(e) => setScope(e.target.value)} disabled={Boolean(running)}>
-            <option value="">全部</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <FilterSelect
+            value={scope}
+            disabled={Boolean(running)}
+            emptyLabel="全部"
+            placeholder="过滤项目"
+            options={projects.map((p) => ({ value: p.name, label: p.name, keywords: p.repoPath }))}
+            onChange={setScope}
+          />
           <input value={question} placeholder="用一句话提问" disabled={Boolean(running)} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && question.trim() && !running && void ask({ question, project: scope || undefined })} />
           {running ? (
             <button className="btn" onClick={() => void cancel()}>
@@ -443,14 +464,12 @@ export function KnowledgePage({ projects }: { projects: Project[] }) {
       <section className="card">
         <h2>速记</h2>
         <div className="knowledge-row">
-          <select value={noteProject} onChange={(e) => setNoteProject(e.target.value)}>
-            <option value="">不归属项目</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <FilterSelect
+            value={noteProject}
+            emptyLabel="不归属项目"
+            options={projects.map((p) => ({ value: p.name, label: p.name, keywords: p.repoPath }))}
+            onChange={setNoteProject}
+          />
           <input value={title} placeholder="标题" onChange={(e) => setTitle(e.target.value)} />
         </div>
         <textarea className="knowledge-note" value={body} placeholder="写几条要点，或先随便记下来再整理" onChange={(e) => setBody(e.target.value)} />

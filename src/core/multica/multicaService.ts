@@ -235,20 +235,19 @@ export class MulticaService {
   }
 
   async findByTapd(tapdKey: string): Promise<MulticaIssue | null> {
-    const meta = await this.loadMeta()
+    const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
     const page = await this.cli.json<IssuePage>(
       ['issue', 'list', '--metadata', `tapd_key=${tapdKey}`, '--limit', '5', '--fields', ISSUE_FIELDS],
-      { workspaceId: meta.workspace.id }
+      opts
     )
     const raw = page?.issues?.[0]
-    return raw ? this.toIssue(raw, this.context(meta)) : null
+    return raw ? this.localIssue(raw, ctx) : null
   }
 
   async dispatch(req: MulticaDispatchRequest, description: string): Promise<MulticaDispatchResult> {
     const existing = await this.findByTapd(req.tapdKey)
     if (existing) throw new AppError('MULTICA_ALREADY_DISPATCHED', `已经派过单：${existing.identifier}`)
-    const meta = await this.loadMeta()
-    const wsId = meta.workspace.id
+    const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
     const raw = await this.cli.withTempFile(description, (name, cwd) =>
       this.cli.json<RawIssue>(
         [
@@ -261,14 +260,12 @@ export class MulticaService {
           ...(req.projectId ? ['--project', req.projectId] : []),
           ...(req.agentId ? ['--assignee-id', req.agentId] : [])
         ],
-        { workspaceId: wsId, cwd }
+        { ...opts, cwd }
       )
     )
-    const issue = this.toIssue({ ...raw, metadata: { ...raw.metadata, tapd_key: req.tapdKey } }, this.context(meta))
+    const issue = this.localIssue({ ...raw, metadata: { ...raw.metadata, tapd_key: req.tapdKey } }, ctx)
     try {
-      await this.cli.json(['issue', 'metadata', 'set', raw.id, '--key', 'tapd_key', '--value', req.tapdKey, '--type', 'string'], {
-        workspaceId: wsId
-      })
+      await this.cli.json(['issue', 'metadata', 'set', raw.id, '--key', 'tapd_key', '--value', req.tapdKey, '--type', 'string'], opts)
       return { issue }
     } catch {
       return { issue, warning: `已创建 ${raw.identifier}，但未写入 TAPD 关联，之后无法按 TAPD 单号去重` }
@@ -427,6 +424,12 @@ export class MulticaService {
       })
     )
     return { workspace: meta.workspace, agents: new Map(meta.agents.map((a) => [a.id, a.name])), projects }
+  }
+
+  /** TAPD 派单和去重固定落在本机 Multica，打开链接也指向本机页面 */
+  private localIssue(raw: RawIssue, ctx: Context): MulticaIssue {
+    const issue = this.toIssue(raw, ctx)
+    return { ...issue, url: multicaIssuePage(DEFAULT_MULTICA_WEB_URL, issue.identifier, ctx.workspace.slug) }
   }
 
   private toIssue(raw: RawIssue, ctx: Context): MulticaIssue {

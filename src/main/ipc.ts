@@ -4,7 +4,9 @@ import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
+import { loadTapdImage } from '../core/tapd/previewImage'
 import { AlignController, appendAlign } from './align'
+import { stopOcrService } from './paddleRecognize'
 import { mcpSnippet } from '../core/align/mcpSnippet'
 import { buildCommitPrompt, cleanCommitMessage } from '../core/git/commitPrompt'
 import { readVaultPrefsBackup, VAULT_PREFS_REL } from '../core/prefs/vaultBackup'
@@ -249,6 +251,11 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return tapdToken.status()
   })
   handle(Channels.tapdBoard, (force?: boolean) => poller.refresh({ force: Boolean(force) }))
+  handle(Channels.tapdImage, async (url: string, workspaceId: string) => {
+    const token = tapdToken.get()
+    if (!token) throw new AppError('TAPD_TOKEN_MISSING', '请先在「设置」中配置 TAPD 令牌')
+    return loadTapdImage({ pageUrl: url, workspaceId, token })
+  })
   handle(Channels.tapdDetail, async (key: string): Promise<TapdDetail> => {
     const detail = await tapd.detail(key)
     const card = await findCard(prefs.get().vaultPath, detail.item.id)
@@ -767,6 +774,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
         // 开发态或无权限时忽略
       }
     }
+    if (prev.knowledge?.ocr === true && safePatch.knowledge?.ocr === false) stopOcrService()
     const next = prefs.update(safePatch)
     if (safePatch.multica && ('profile' in safePatch.multica || 'cliPath' in safePatch.multica)) multica.reset()
     if (safePatch.report && ('authors' in safePatch.report || 'displayName' in safePatch.report)) report.reset()

@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import type { MulticaOverview, Prefs, TapdItem } from '../../../shared/types'
+import type { MulticaLocalCatalog, Prefs, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { qk, refreshMultica, useOpenMulticaIssue } from '../queries'
 import { toast } from '../stores/toast'
+import { FilterSelect } from './FilterSelect'
 
 const DEFAULT_AGENT = '前端开发'
 
@@ -11,16 +12,16 @@ interface Props {
   item: TapdItem
   initialDescription?: string
   repoId: string | undefined
-  overview: MulticaOverview
+  catalog: MulticaLocalCatalog
   prefs?: Prefs
   initialTitle?: string
   onClose(): void
 }
 
-export function DispatchDialog({ item, initialDescription, repoId, overview, prefs, initialTitle, onClose }: Props) {
+export function DispatchDialog({ item, initialDescription, repoId, catalog, prefs, initialTitle, onClose }: Props) {
   const qc = useQueryClient()
   const openIssue = useOpenMulticaIssue()
-  const { agents, projects } = overview
+  const { agents, projects } = catalog
   const lastAgent = prefs?.multica?.lastAgentId
   const [projectId, setProjectId] = useState(() => projects.find((p) => repoId && p.repoId === repoId)?.id ?? '')
   const [agentId, setAgentId] = useState(
@@ -54,7 +55,7 @@ export function DispatchDialog({ item, initialDescription, repoId, overview, pre
           align: { skipDesigns, skipApis }
         })
       )
-      toast.success(`已派单 ${r.issue.identifier}`, r.issue.title)
+      toast.success(`已派到本机 ${r.issue.identifier}`, r.issue.title)
       if (r.warning) toast.failure(r.warning)
       qc.setQueryData(qk.multicaByTapd(item.key), r.issue)
       await qc.invalidateQueries({ queryKey: qk.prefs })
@@ -85,15 +86,13 @@ export function DispatchDialog({ item, initialDescription, repoId, overview, pre
           />
         </label>
         <label>
-          <span>multica 项目（{overview.workspace.name}）</span>
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">不归属项目</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
+          <span>本机项目（{catalog.workspace.name}）</span>
+          <FilterSelect
+            value={projectId}
+            emptyLabel="不归属项目"
+            options={projects.map((p) => ({ value: p.id, label: p.title }))}
+            onChange={setProjectId}
+          />
           {!projectId && <small className="warn-text">不归属项目时，智能体拿不到项目上下文（仓库目录等）</small>}
         </label>
         <label>

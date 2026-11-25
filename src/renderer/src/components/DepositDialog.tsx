@@ -3,6 +3,7 @@ import type { Project } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { useUi } from '../stores/ui'
 import { toast } from '../stores/toast'
+import { FilterSelect } from './FilterSelect'
 
 export function DepositDialog({ projects }: { projects: Project[] }) {
   const offer = useUi((s) => s.deposit)
@@ -82,14 +83,13 @@ export function DepositDialog({ projects }: { projects: Project[] }) {
         ) : (
           <>
             <div className="knowledge-row">
-              <select value={project} disabled={busy} onChange={(e) => setProject(e.target.value)}>
-                <option value="">不归属项目</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              <FilterSelect
+                value={project}
+                disabled={busy}
+                emptyLabel="不归属项目"
+                options={projects.map((p) => ({ value: p.name, label: p.name, keywords: p.repoPath }))}
+                onChange={setProject}
+              />
               <input value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <textarea className="knowledge-note" value={body} disabled={busy} placeholder={busy ? '正在整理…' : ''} onChange={(e) => setBody(e.target.value)} />

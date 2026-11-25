@@ -476,6 +476,8 @@ export interface KnowledgePrefs {
   writer?: ReportWriter
   /** Obsidian.com 的路径，留空则用安装目录下的默认位置 */
   obsidianCli?: string
+  /** 收件图片是否做文字和图意识别。缺省为关闭 */
+  ocr?: boolean
 }
 
 export interface KnowledgeAskRequest {

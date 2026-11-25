@@ -223,6 +223,25 @@ describe('MulticaService dispatch', () => {
     })
   })
 
+  it('dispatches a TAPD item on the local profile, not the cloud fallback', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'issue list': () => ({ issues: [], has_more: false }),
+      'issue create': () => issue(7, 'todo'),
+      'issue metadata set': () => ({})
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : 'desktop-api.multica.ai')
+    })
+    const r = await s.dispatch({ tapdKey: 'bug:1', title: '标题', projectId: 'p1', agentId: 'a1' }, '描述内容')
+    expect(r.issue.url).toBe('http://localhost:3000/jinbi/issues/JINB-7')
+    const touched = f.calls.filter((call) => call.args[0] === 'workspace' || call.args[0] === 'project' || call.args[0] === 'agent' || call.args[0] === 'issue')
+    expect(touched.length).toBeGreaterThan(0)
+    expect(touched.every((call) => call.profile === 'local')).toBe(true)
+  })
+
   it('creates a plain issue for a manual todo without tapd metadata', async () => {
     const { s, calls } = service({
       ...baseRoutes(),

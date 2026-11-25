@@ -110,6 +110,7 @@ export const Channels = {
   tapdSetToken: 'tapd.setToken',
   tapdBoard: 'tapd.board',
   tapdDetail: 'tapd.detail',
+  tapdImage: 'tapd.image',
   tapdTransition: 'tapd.transition',
   tapdCreateCard: 'tapd.createCard',
   tapdOpenCard: 'tapd.openCard',
@@ -318,6 +319,8 @@ export interface WorkbenchApi {
     /** force 时清空元数据缓存 */
     board(force?: boolean): Promise<Result<TapdBoard>>
     detail(key: string): Promise<Result<TapdDetail>>
+    /** 用已保存的 TAPD 令牌拉取正文图片，返回可直接显示的内容 */
+    image(url: string, workspaceId: string): Promise<Result<{ mime: string; base64: string }>>
     transition(key: string, to: string, comment?: string): Promise<Result<null>>
     /** 返回任务卡的 vault 相对路径 */
     createCard(key: string, projectId: string): Promise<Result<string>>
