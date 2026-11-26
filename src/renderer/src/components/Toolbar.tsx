@@ -75,7 +75,7 @@ export function Toolbar({ projects, taskCount }: Props) {
     if (next !== order) save(next)
   }
 
-  const nav = { projectId, workspace, settingsOpen }
+  const nav = { projectId, workspace, settingsOpen, multicaOpen: useUi((s) => s.multicaOpen) }
   const navClass = (id: 'overview' | 'settings' | WorkspaceId) =>
     toolbarActive(nav, id) ? 'btn btn-ghost active' : 'btn btn-ghost'
 

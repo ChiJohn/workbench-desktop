@@ -295,9 +295,9 @@ export function ProjectDetail({ project, status, prefs }: Props) {
             )}
           </section>
 
-          <HistoryCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
-
           <WorktreeCard key={project.id} projectId={project.id} changeCount={r?.ok ? r.data.changes : undefined} />
+
+          <HistoryCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
 
           {project.type === 'miniapp' && (
             <CollapsibleCard storageKey="release" title="小程序发版">

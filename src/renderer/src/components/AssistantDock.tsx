@@ -37,6 +37,7 @@ export function AssistantDock() {
   const save = useSavePrefs()
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
+  const multicaOpen = useUi((s) => s.multicaOpen)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const taskKey = useUi((s) => s.taskKey)
   const issueId = useUi((s) => s.issueId)
@@ -60,7 +61,7 @@ export function AssistantDock() {
   const context = (): AssistantContext => {
     const project = projectId ? registry.data?.projects.find((item) => item.id === projectId) : undefined
     return {
-      view: assistantView({ projectId, workspace, settingsOpen }),
+      view: assistantView({ projectId, workspace: multicaOpen ? 'multica' : workspace, settingsOpen }),
       projectId: project?.id ?? null,
       projectName: project?.name ?? null,
       taskKey,

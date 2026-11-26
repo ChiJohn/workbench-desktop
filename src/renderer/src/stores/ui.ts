@@ -41,6 +41,8 @@ interface UiState {
   multicaUrl: string | null
   /** 同一地址再次跳转时也重新加载 */
   multicaNav: number
+  /** 内嵌 Multica 盖在当前页面上，不替换任务、汇报等面板 */
+  multicaOpen: boolean
   openWorkspace(id: WorkspaceId): void
   toggleWorkspace(id: WorkspaceId): void
   closeWorkspace(): void
@@ -60,6 +62,8 @@ interface UiState {
   setIssueId(id: string | null): void
   dismissIssuePanel(): void
   showIssuePanel(): void
+  /** 收起独立的 Multica 面板，露出原来的页面 */
+  closeMultica(): void
   /** 打开内嵌 Multica 的这条任务，并带上审查侧栏 */
   openIssue(identifier: string, url?: string): void
   /** 打开内嵌 Multica。传入地址时打开该页，否则保留当前页 */
@@ -121,6 +125,7 @@ function navOf(state: WorkspaceNav): WorkspaceNav {
 export const useUi = create<UiState>((set) => ({
   projectId: null,
   workspace: null,
+  multicaOpen: false,
   settingsOpen: false,
   search: '',
   logOpen: true,
@@ -132,17 +137,24 @@ export const useUi = create<UiState>((set) => ({
   dismissedIssueId: null,
   multicaUrl: null,
   multicaNav: 0,
-  openWorkspace: (id) => set((state) => openWorkspace(navOf(state), id)),
-  toggleWorkspace: (id) => set((state) => toggleWorkspace(navOf(state), id)),
-  closeWorkspace: () => set((state) => closeWorkspace(navOf(state))),
+  openWorkspace: (id) =>
+    set((state) => (id === 'multica' ? { multicaOpen: true, settingsOpen: false } : { ...openWorkspace(navOf(state), id), multicaOpen: false })),
+  toggleWorkspace: (id) =>
+    set((state) => {
+      if (id === 'multica') return { multicaOpen: !state.multicaOpen, settingsOpen: false }
+      if (state.multicaOpen && !state.settingsOpen && state.workspace === id) return { multicaOpen: false }
+      return { ...toggleWorkspace(navOf(state), id), multicaOpen: false }
+    }),
+  closeWorkspace: () => set((state) => ({ ...closeWorkspace(navOf(state)), multicaOpen: false })),
   focusProject: (id) => set((state) => focusProject(navOf(state), id)),
   clickProject: (id) => set((state) => clickProject(navOf(state), id)),
-  showOverview: () => set((state) => showOverview(navOf(state))),
+  showOverview: () => set((state) => ({ ...showOverview(navOf(state)), multicaOpen: false })),
   clearProject: () => set((state) => clearProject(navOf(state))),
   openSettings: () => set((state) => openSettings(navOf(state))),
   closeSettings: () => set((state) => closeSettings(navOf(state))),
   toggleSettings: () => set((state) => toggleSettings(navOf(state))),
-  escapeWorkspace: () => set((state) => escapeWorkspace(navOf(state))),
+  escapeWorkspace: () =>
+    set((state) => (state.multicaOpen && !state.settingsOpen ? { multicaOpen: false } : escapeWorkspace(navOf(state)))),
   setSearch: (search) => set({ search }),
   setLogOpen: (logOpen) =>
     set((state) => ({
@@ -173,9 +185,11 @@ export const useUi = create<UiState>((set) => ({
     })),
   dismissIssuePanel: () => set((state) => ({ dismissedIssueId: state.issueId })),
   showIssuePanel: () => set({ dismissedIssueId: null }),
+  closeMultica: () => set({ multicaOpen: false }),
   openIssue: (identifier, url) =>
     set((state) => ({
-      ...openWorkspace(navOf(state), 'multica'),
+      settingsOpen: false,
+      multicaOpen: true,
       issueId: identifier,
       dismissedIssueId: null,
       ...(url ? { multicaUrl: url } : {}),
@@ -185,7 +199,8 @@ export const useUi = create<UiState>((set) => ({
     set((state) => {
       const issueId = url ? multicaIssueKeyFromUrl(url) : state.issueId
       return {
-        ...openWorkspace(navOf(state), 'multica'),
+        settingsOpen: false,
+        multicaOpen: true,
         ...(url ? { multicaUrl: url, issueId } : {}),
         dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null,
         multicaNav: state.multicaNav + 1

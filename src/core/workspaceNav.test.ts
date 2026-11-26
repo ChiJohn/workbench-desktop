@@ -122,6 +122,8 @@ describe('workspace navigation', () => {
     expect(toolbarActive(open, 'multica')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'tasks')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'settings')).toBe(true)
+    expect(toolbarActive({ ...open, multicaOpen: true }, 'multica')).toBe(true)
+    expect(toolbarActive({ ...open, multicaOpen: true }, 'tasks')).toBe(false)
     expect(toolbarActive({ projectId: null, workspace: null, settingsOpen: false }, 'overview')).toBe(true)
     expect(toolbarActive({ projectId: null, workspace: 'tasks', settingsOpen: false }, 'overview')).toBe(false)
   })

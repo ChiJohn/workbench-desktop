@@ -67,6 +67,7 @@ export function MainStage({
 }: Props) {
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
+  const multicaOpen = useUi((s) => s.multicaOpen)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const closeWorkspace = useUi((s) => s.closeWorkspace)
   const mainRef = useRef<HTMLElement>(null)
@@ -101,7 +102,7 @@ export function MainStage({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return
       const ui = useUi.getState()
-      if (ui.commandOpen || ui.settingsOpen || !ui.workspace) return
+      if (ui.commandOpen || ui.settingsOpen || (!ui.workspace && !ui.multicaOpen)) return
       if (document.querySelector('.modal-mask')) return
       const target = event.target
       if (
@@ -123,7 +124,7 @@ export function MainStage({
 
   useEffect(() => {
     const el = paneRef.current
-    if (!el || !workspace) return
+    if (!el || (!workspace && !multicaOpen)) return
     const measure = () => {
       const next = el.clientWidth < COMPACT_PANE
       setPaneNarrow((prev) => (prev === next ? prev : next))
@@ -132,12 +133,13 @@ export function MainStage({
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [workspace, projectId])
+  }, [workspace, multicaOpen, projectId])
 
   const project = projectId ? projects.find((item) => item.id === projectId) : undefined
-  const overlay = Boolean(workspace && projectId && mainNarrow)
-  const splitLayout = Boolean(workspace && projectId && !overlay)
-  const compact = Boolean(workspace && (overlay || paneNarrow))
+  const stageOpen = Boolean(workspace || multicaOpen)
+  const overlay = Boolean(stageOpen && projectId && mainNarrow)
+  const splitLayout = Boolean(stageOpen && projectId && !overlay)
+  const compact = Boolean(stageOpen && (overlay || paneNarrow))
   const repoStatus = project ? status?.[project.id] : undefined
   const branch = repoStatus?.ok ? repoStatus.data.branch : undefined
 
@@ -217,34 +219,37 @@ export function MainStage({
             onPointerDown={onSplitDown}
           />
         )}
-        {workspace && (
+        {(workspace || multicaOpen) && (
           <div className="workspace-pane" ref={paneRef}>
-            {workspace !== 'multica' && (
-              <div className="workspace-bar">
-                {overlay && project && (
-                  <button type="button" className="workspace-project" onClick={closeWorkspace}>
-                    {project.name}
-                    {branch ? <span className="muted"> · {branch}</span> : null}
+            {workspace && workspace !== 'multica' && (
+              <div className="workspace-under" hidden={multicaOpen || undefined}>
+                <div className="workspace-bar">
+                  {overlay && project && (
+                    <button type="button" className="workspace-project" onClick={closeWorkspace}>
+                      {project.name}
+                      {branch ? <span className="muted"> · {branch}</span> : null}
+                    </button>
+                  )}
+                  <span className="workspace-title">{WORKSPACE_LABELS[workspace]}</span>
+                  <span className="spacer" />
+                  <button type="button" className="btn btn-small btn-ghost" onClick={closeWorkspace}>
+                    关闭
                   </button>
-                )}
-                <span className="workspace-title">{WORKSPACE_LABELS[workspace]}</span>
-                <span className="spacer" />
-                <button type="button" className="btn btn-small btn-ghost" onClick={closeWorkspace}>
-                  关闭
-                </button>
+                </div>
+                <WorkspacePage
+                  id={workspace}
+                  compact={compact}
+                  projects={projects}
+                  prefs={prefs}
+                  tapdStatus={tapdStatus}
+                  board={board}
+                />
               </div>
             )}
-            <WorkspacePage
-              id={workspace}
-              compact={compact}
-              projects={projects}
-              prefs={prefs}
-              tapdStatus={tapdStatus}
-              board={board}
-            />
+            {multicaOpen && <MulticaWebPage />}
           </div>
         )}
-        {!projectId && !workspace && (
+        {!projectId && !workspace && !multicaOpen && (
           <div className="stage-base">
             {registryLoading ? (
               <div className="page hint">读取项目列表…</div>
@@ -282,7 +287,7 @@ function WorkspacePage({
   board: UseQueryResult<TapdBoard>
 }) {
   if (id === 'tasks') return <TasksPane status={tapdStatus} board={board} projects={projects} prefs={prefs} compact={compact} />
-  if (id === 'multica') return <MulticaWebPage />
+  if (id === 'multica') return null
   if (id === 'reports') return <ReportsPane prefs={prefs} />
   if (id === 'knowledge') return <KnowledgePane projects={projects} />
   return <BookmarksPane links={prefs?.quickLinks} />

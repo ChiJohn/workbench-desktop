@@ -531,6 +531,14 @@ h2 {
   padding-top: 16px;
 }
 
+.workspace-under {
+  display: contents;
+}
+
+.workspace-under[hidden] {
+  display: none !important;
+}
+
 .workspace-pane:has(.multica-web-page) {
   display: flex;
   flex-direction: column;

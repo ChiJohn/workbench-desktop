@@ -80,7 +80,8 @@ export function assistantView(state: WorkspaceNav): string {
   return 'overview'
 }
 
-export function toolbarActive(state: WorkspaceNav, id: 'overview' | 'settings' | WorkspaceId): boolean {
+export function toolbarActive(state: WorkspaceNav & { multicaOpen?: boolean }, id: 'overview' | 'settings' | WorkspaceId): boolean {
+  if (state.multicaOpen && !state.settingsOpen) return id === 'multica'
   if (id === 'settings') return state.settingsOpen
   if (state.settingsOpen) return false
   if (id === 'overview') return state.projectId === null && state.workspace === null

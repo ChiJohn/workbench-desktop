@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
+import { WORKSPACE_LABELS } from '../../../shared/workspaceNav'
 import { api } from '../api'
 import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../queries'
 import { useUi } from '../stores/ui'
@@ -69,7 +70,8 @@ export function MulticaWebPage() {
   const url = useUi((s) => s.multicaUrl) || configured
   const nav = useUi((s) => s.multicaNav)
   const openMultica = useUi((s) => s.openMultica)
-  const closeWorkspace = useUi((s) => s.closeWorkspace)
+  const closeMultica = useUi((s) => s.closeMultica)
+  const underWorkspace = useUi((s) => s.workspace)
   const cloud = url.startsWith('https://multica.ai') || url.startsWith('https://www.multica.ai')
   const issueId = useUi((s) => s.issueId)
   const dismissed = useUi((s) => s.dismissedIssueId) === issueId
@@ -141,7 +143,12 @@ export function MulticaWebPage() {
             {action}
           </button>
         )}
-        <button className="btn btn-small btn-ghost" type="button" onClick={() => closeWorkspace()}>
+        {underWorkspace && underWorkspace !== 'multica' && (
+          <button className="btn btn-small" type="button" onClick={() => closeMultica()}>
+            返回{WORKSPACE_LABELS[underWorkspace]}
+          </button>
+        )}
+        <button className="btn btn-small btn-ghost" type="button" onClick={() => closeMultica()}>
           关闭
         </button>
       </div>
