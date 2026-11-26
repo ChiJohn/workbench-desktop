@@ -1,13 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { commandQueryRank, matchesCommandQuery } from '../../../core/command/commandQuery'
 import { dirsMatch } from '../../../shared/aiTerminal'
 import { pickWorktree } from '../../../core/git/worktrees'
 import { DEFAULT_COMMAND_HOTKEY, matchAccelerator } from '../../../shared/accelerator'
+import { multicaIssuePage, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
 import { DEFAULT_QUICK_LINKS } from '../../../shared/quickLinks'
 import type { Prefs, Project, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { TYPE_LABELS } from '../format'
-import { openWith, selectWorktree, startScript, useWorktrees } from '../queries'
+import { openWith, selectWorktree, startScript, useMulticaPageUrl, useMulticaWebIssues, useWorktrees } from '../queries'
+import { ISSUE_STATUS_LABELS } from './AgentsPage'
 import { useRuns } from '../stores/runs'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
@@ -42,6 +45,8 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
   const showOverview = useUi((s) => s.showOverview)
   const openSettings = useUi((s) => s.openSettings)
   const sessions = useRuns((s) => s.sessions)
+  const pageUrl = useMulticaPageUrl()
+  const multicaIssues = useMulticaWebIssues(pageUrl)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -194,7 +199,25 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       })
     }
 
-    // 5. TAPD 单子
+    // 5. Multica 任务。编号写入关键字，297 可以命中 JINB-297。
+    for (const issue of multicaIssues.data ?? []) {
+      const status = ISSUE_STATUS_LABELS[issue.status] ?? issue.status
+      list.push({
+        id: `multica:${issue.id}`,
+        group: 'Multica 任务',
+        title: `${issue.identifier} ${issue.title}`,
+        subtitle: [status, issue.projectTitle, issue.assigneeName].filter(Boolean).join(' · '),
+        hint: '打开任务',
+        keywords: `multica ${issue.identifier} ${issue.title} ${issue.projectTitle ?? ''} ${status} ${issue.assigneeName ?? ''}`.toLowerCase(),
+        run: () => {
+          const state = useUi.getState()
+          const base = state.multicaUrl || normalizeMulticaWebUrl(prefs?.multica?.webUrl)
+          state.openIssue(issue.identifier, multicaIssuePage(base, issue.identifier))
+        }
+      })
+    }
+
+    // 6. TAPD 单子
     for (const item of tapdItems ?? []) {
       list.push({
         id: `tapd:${item.key}`,
@@ -236,12 +259,15 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
     }
 
     return list
-  }, [projects, prefs, tapdItems, sessions, focusProject, openWorkspace, showOverview, openSettings, projectId, worktrees.data, qc])
+  }, [projects, prefs, tapdItems, multicaIssues.data, sessions, focusProject, openWorkspace, showOverview, openSettings, projectId, worktrees.data, qc])
 
   const filtered = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    if (terms.length === 0) return entries.slice(0, 40)
-    return entries.filter((entry) => terms.every((t) => entry.keywords.includes(t))).slice(0, 50)
+    const terms = query.trim()
+    if (!terms) return entries.slice(0, 40)
+    return entries
+      .filter((entry) => matchesCommandQuery(entry.keywords, terms))
+      .sort((a, b) => commandQueryRank(b.keywords, terms) - commandQueryRank(a.keywords, terms))
+      .slice(0, 50)
   }, [entries, query])
 
   useEffect(() => {
@@ -271,7 +297,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
             autoFocus
             className="cmdk-input"
             value={query}
-            placeholder="搜索项目、工作树、常用脚本、TAPD 单子、收藏链接或页面…"
+            placeholder="搜索项目、工作树、常用脚本、Multica 任务、TAPD 单子、收藏链接或页面…"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {

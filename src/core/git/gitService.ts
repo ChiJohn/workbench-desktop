@@ -183,9 +183,23 @@ export class GitService {
     await this.run(repoPath, ['pull', '--ff-only'], NETWORK_TIMEOUT)
   }
 
-  /** 推送当前分支到已有上游，不使用 --force */
+  /** 推送到已有上游。没有上游时推到 origin 并记住跟踪，不使用 --force */
   async push(repoPath: string): Promise<void> {
-    await this.run(repoPath, ['push'], NETWORK_TIMEOUT)
+    const branch = (await this.run(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], QUICK_TIMEOUT)).trim()
+    if (!branch || branch === 'HEAD') throw new AppError('GIT_FAILED', '当前不在分支上，无法 push')
+    let upstream = ''
+    try {
+      upstream = (await this.run(repoPath, ['rev-parse', '--abbrev-ref', '@{upstream}'], QUICK_TIMEOUT)).trim()
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'GIT_FAILED' || !/no upstream|no tracking/i.test(error.detail ?? error.message)) throw error
+    }
+    if (upstream) {
+      await this.run(repoPath, ['push'], NETWORK_TIMEOUT)
+      return
+    }
+    assertBranchName(branch)
+    const remote = await this.pushRemote(repoPath)
+    await this.run(repoPath, ['push', '--set-upstream', remote, branch], NETWORK_TIMEOUT)
   }
 
   async branches(repoPath: string): Promise<BranchList> {
@@ -531,6 +545,16 @@ export class GitService {
     const missing = files.filter((f) => !byPath.has(f))
     if (missing.length) throw new AppError('INVALID_PATH', `不在改动列表中：${missing.join('、')}`)
     return files.map((f) => byPath.get(f) as WorktreeChange)
+  }
+
+  private async pushRemote(repoPath: string): Promise<string> {
+    const remotes = (await this.run(repoPath, ['remote'], QUICK_TIMEOUT))
+      .split(/\r?\n/)
+      .map((name) => name.trim())
+      .filter(Boolean)
+    if (remotes.includes('origin')) return 'origin'
+    if (remotes.length === 1) return remotes[0]
+    throw new AppError('GIT_FAILED', '这个分支没有上游，仓库里也没有 origin，无法推送')
   }
 
   private async run(repoPath: string, args: string[], timeoutMs: number): Promise<string> {

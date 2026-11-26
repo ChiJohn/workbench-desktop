@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MULTICA_WEB_URL, multicaIssuePage } from '../../../shared/multicaWeb'
 import type { MulticaLocalCatalog, Prefs, TodoItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, useMulticaLocalCatalog, useOpenMulticaIssue, useRegistry } from '../queries'
+import { qk, noteLinkedClose, useMulticaLocalCatalog, useOpenMulticaIssue, useRegistry } from '../queries'
 import { toast } from '../stores/toast'
 import { FilterSelect } from './FilterSelect'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
@@ -11,6 +11,7 @@ import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 const DEFAULT_AGENT = '前端开发'
 
 export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTick?: number }) {
+  const qc = useQueryClient()
   const catalog = useMulticaLocalCatalog()
   const registry = useRegistry()
   const openIssue = useOpenMulticaIssue()
@@ -45,7 +46,9 @@ export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTi
 
   const toggle = async (id: string) => {
     try {
-      setItems(await unwrap(api.todo.toggle(id)))
+      const result = await unwrap(api.todo.toggle(id))
+      setItems(result.items)
+      await noteLinkedClose(qc, result.close)
     } catch (e) {
       toast.error(e, '更新失败')
     }

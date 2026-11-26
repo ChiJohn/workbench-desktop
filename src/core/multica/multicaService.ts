@@ -319,6 +319,22 @@ export class MulticaService {
     await this.cli.json(['issue', 'status', id, 'done', '--no-start'], opts)
   }
 
+  /** 把本机任务标为完成。已经完成时不动，返回 null。 */
+  async closeLocal(id: string): Promise<string | null> {
+    const detail = await this.issue(id, DEFAULT_MULTICA_WEB_URL)
+    if (detail.issue.status === 'done') return null
+    await this.complete(detail.issue.id, DEFAULT_MULTICA_WEB_URL)
+    return detail.issue.identifier
+  }
+
+  /** 按 TAPD 单号找到本机任务并标为完成。没有关联或已经完成时返回 null。 */
+  async closeByTapd(tapdKey: string): Promise<string | null> {
+    const linked = await this.findByTapd(tapdKey)
+    if (!linked || linked.status === 'done') return null
+    await this.complete(linked.id, DEFAULT_MULTICA_WEB_URL)
+    return linked.identifier
+  }
+
   /** 时间段（本地日期，含首尾）内完成的 issue，按更新时间倒序，附最后一条智能体评论的第一段 */
   async doneBetween(range: { start: string; end: string }): Promise<MulticaDoneIssue[]> {
     const meta = await this.loadMeta()

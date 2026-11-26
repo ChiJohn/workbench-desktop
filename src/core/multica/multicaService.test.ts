@@ -311,6 +311,52 @@ describe('MulticaService comment / complete', () => {
     expect(calls.at(-1)?.args).toEqual(['issue', 'status', 'JINB-3', 'done', '--no-start'])
     expect(calls.at(-1)?.workspaceId).toBe('w1')
   })
+
+  it('closes a local issue and leaves an already finished one alone', async () => {
+    let status = 'in_review'
+    const f = fakeCli({
+      ...baseRoutes(),
+      'issue get': () => issue(3, status),
+      'issue comment list': () => [],
+      'issue status': () => {
+        status = 'done'
+        return null
+      }
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : 'desktop-api.multica.ai')
+    })
+    expect(await s.closeLocal('JINB-3')).toBe('JINB-3')
+    const marked = f.calls.filter((call) => call.args[1] === 'status')
+    expect(marked).toHaveLength(1)
+    expect(marked[0].args).toEqual(['issue', 'status', 'i3', 'done', '--no-start'])
+    expect(marked[0].profile).toBe('local')
+    expect(await s.closeLocal('JINB-3')).toBeNull()
+    expect(f.calls.filter((call) => call.args[1] === 'status')).toHaveLength(1)
+  })
+
+  it('closes the local issue linked to a TAPD item', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'issue list': (args) => {
+        const meta = args[args.indexOf('--metadata') + 1]
+        if (meta !== 'tapd_key=story:9') return { issues: [], has_more: false }
+        return { issues: [issue(5, 'todo', { metadata: { tapd_key: 'story:9' } })], has_more: false }
+      },
+      'issue status': () => null
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({}),
+      webProfile: (pageUrl) => (pageUrl?.startsWith('http://localhost:3000') ? 'local' : 'desktop-api.multica.ai')
+    })
+    expect(await s.closeByTapd('story:9')).toBe('JINB-5')
+    expect(f.calls.find((call) => call.args[1] === 'status')?.args).toEqual(['issue', 'status', 'i5', 'done', '--no-start'])
+    expect(f.calls.filter((call) => call.args[0] === 'issue').every((call) => call.profile === 'local')).toBe(true)
+    expect(await s.closeByTapd('story:missing')).toBeNull()
+  })
 })
 
 describe('MulticaService.doneBetween', () => {

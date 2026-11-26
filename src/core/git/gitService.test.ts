@@ -185,6 +185,21 @@ describe('GitService', () => {
     expect(await git.status(repo)).toMatchObject({ ahead: 0, behind: 0, lastCommit: expect.objectContaining({ subject: 'local' }) })
   })
 
+  it('publishes the current branch and sets upstream when none exists', async () => {
+    const remote = join(root, 'remote.git')
+    sh(root, 'init', '-q', '--bare', '-b', 'main', remote)
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    sh(repo, 'remote', 'add', 'origin', remote)
+    sh(repo, 'push', '-q', '-u', 'origin', 'main')
+    sh(repo, 'switch', '-c', 'feat')
+    commit(repo, 'b.txt', 'feat')
+    expect(await git.status(repo)).toMatchObject({ branch: 'feat', upstream: null, ahead: 0 })
+    await git.push(repo)
+    expect(await git.status(repo)).toMatchObject({ branch: 'feat', upstream: 'origin/feat', ahead: 0, behind: 0 })
+  })
+
   it('reads a file from a remote-tracking branch', async () => {
     const remote = join(root, 'remote.git')
     sh(root, 'init', '-q', '--bare', '-b', 'main', remote)

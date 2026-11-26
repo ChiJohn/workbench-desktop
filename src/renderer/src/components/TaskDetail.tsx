@@ -5,7 +5,7 @@ import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
 import { ApiError, api, unwrap } from '../api'
 import { statusTone } from '../format'
-import { qk, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaLocalCatalog, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
+import { qk, noteLinkedClose, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaLocalCatalog, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
@@ -205,8 +205,10 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
   const transition = async (t: TapdTransition) => {
     setBusy(true)
     try {
-      await unwrap(api.tapd.transition(item.key, t.to, remark))
-      toast.success(`已流转为「${t.label}」`, item.title)
+      const result = await unwrap(api.tapd.transition(item.key, t.to, remark))
+      if (result.commentError) toast.error(new ApiError(result.commentError.code, result.commentError.message, result.commentError.detail))
+      else toast.success(`已流转为「${t.label}」`, item.title)
+      await noteLinkedClose(qc, result)
       await finishTransition()
     } catch (e) {
       if (e instanceof ApiError && e.code === 'TAPD_COMMENT_FAILED') {

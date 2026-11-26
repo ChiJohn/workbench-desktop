@@ -247,6 +247,15 @@ describe('TapdService.detail and transition', () => {
     expect(service.item('story:101').status).toBe('status_6')
   })
 
+  it('treats done tasks and resolved bugs as closing, and in-progress stories as open', async () => {
+    await service.board()
+    expect(await service.closingStatus('story:101')).toBe(false)
+    await service.transition('bug:111', 'resolved')
+    expect(await service.closingStatus('bug:111')).toBe(true)
+    await service.transition('task:121', 'done')
+    expect(await service.closingStatus('task:121')).toBe(true)
+  })
+
   it('requires the item to be on the board', async () => {
     await expect(service.detail('story:nope')).rejects.toMatchObject({ code: 'TAPD_ITEM_NOT_FOUND' })
   })

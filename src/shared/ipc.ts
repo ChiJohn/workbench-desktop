@@ -62,6 +62,7 @@ import type {
   TapdBoard,
   TapdDetail,
   TapdStatus,
+  TapdTransitionResult,
   TerminalDispatchRequest,
   TerminalDispatchResult,
   AlignState,
@@ -73,7 +74,8 @@ import type {
   HistoryQuery,
   HistoryRefs,
   CommitFileChange,
-  TodoItem
+  TodoItem,
+  TodoToggleResult
 } from './types'
 
 export const Channels = {
@@ -321,7 +323,7 @@ export interface WorkbenchApi {
     detail(key: string): Promise<Result<TapdDetail>>
     /** 用已保存的 TAPD 令牌拉取正文图片，返回可直接显示的内容 */
     image(url: string, workspaceId: string): Promise<Result<{ mime: string; base64: string }>>
-    transition(key: string, to: string, comment?: string): Promise<Result<null>>
+    transition(key: string, to: string, comment?: string): Promise<Result<TapdTransitionResult>>
     /** 返回任务卡的 vault 相对路径 */
     createCard(key: string, projectId: string): Promise<Result<string>>
     openCard(relPath: string): Promise<Result<null>>
@@ -423,7 +425,7 @@ export interface WorkbenchApi {
   todo: {
     list(): Promise<Result<TodoItem[]>>
     add(text: string): Promise<Result<TodoItem[]>>
-    toggle(id: string): Promise<Result<TodoItem[]>>
+    toggle(id: string): Promise<Result<TodoToggleResult>>
     remove(id: string): Promise<Result<TodoItem[]>>
     /** 返回派单后的列表 */
     dispatch(req: {

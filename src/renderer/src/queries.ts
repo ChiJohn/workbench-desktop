@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../shared/ipc'
 import { isEmbeddableMulticaUrl, multicaIssuePage, normalizeMulticaWebUrl } from '../../shared/multicaWeb'
-import type { OpenerKind, PrefsPatch, Project, ReleaseRequest, ReportKind, ReportRange } from '../../shared/types'
+import type { LinkedClose, OpenerKind, PrefsPatch, Project, ReleaseRequest, ReportKind, ReportRange } from '../../shared/types'
 import { api, unwrap } from './api'
 import { useReleases } from './stores/releases'
 import { useRuns } from './stores/runs'
@@ -247,6 +247,14 @@ export async function cancelRelease(jobId: string): Promise<void> {
 
 export function useRegistry() {
   return useQuery({ queryKey: qk.registry, queryFn: () => unwrap(api.registry.list()) })
+}
+
+export async function noteLinkedClose(qc: QueryClient, close: LinkedClose): Promise<void> {
+  if (close.identifier) toast.success(`${close.identifier} 已标为完成`)
+  if (close.warning) toast.failure('关联的 Multica 没有标为完成', close.warning)
+  if (!close.identifier) return
+  await qc.invalidateQueries({ queryKey: ['multicaWebIssues'] })
+  await qc.invalidateQueries({ queryKey: ['multicaByTapd'] })
 }
 
 export function useStatusAll(enabled: boolean) {

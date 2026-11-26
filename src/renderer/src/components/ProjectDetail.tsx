@@ -208,7 +208,7 @@ export function ProjectDetail({ project, status, prefs }: Props) {
                   const ahead = r?.ok ? r.data.ahead : 0
                   if (
                     window.confirm(
-                      `确认 push？\n\n项目：${project.name}\n分支：${branch}\n领先 ${ahead} 个提交，推送到已有上游，不强制覆盖远程`
+                      `确认 push？\n\n项目：${project.name}\n分支：${branch}\n领先 ${ahead} 个提交。没有上游时会推到 origin 并记住跟踪，不强制覆盖远程`
                     )
                   ) {
                     action.mutate({ kind: 'push', id: project.id })

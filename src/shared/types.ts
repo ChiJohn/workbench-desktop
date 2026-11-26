@@ -246,6 +246,22 @@ export interface TodoItem {
   issue: string | null
 }
 
+/** 勾上待办或流转 TAPD 后，同步本机 Multica 的结果。没有关联时编号为空。 */
+export interface LinkedClose {
+  identifier: string | null
+  warning: string | null
+}
+
+export interface TapdTransitionResult extends LinkedClose {
+  /** 状态已改、备注没写上 */
+  commentError: AppErrorInfo | null
+}
+
+export interface TodoToggleResult {
+  items: TodoItem[]
+  close: LinkedClose
+}
+
 export interface CnbBuild {
   sn: string
   status: string

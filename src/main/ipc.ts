@@ -23,7 +23,7 @@ import { mapLimit } from '../core/concurrency'
 import { desktopExe, multicaRuntimeEnv } from '../core/multica/multicaCli'
 import { dispatchDescription } from '../core/multica/multicaService'
 import { resolveRepoPath } from '../core/git/worktrees'
-import { AppError, wrap } from '../core/result'
+import { AppError, toErrorInfo, wrap } from '../core/result'
 import { multicaPanelUrl } from '../shared/multicaWeb'
 import { remoteWebUrl } from '../shared/repoUrl'
 import { findMiniprogramRoot, resolveMiniprogramRoot } from '../core/launcher/launcherService'
@@ -59,7 +59,9 @@ import type {
   ShellOpenOptions,
   TapdDetail,
   TapdKind,
+  TapdTransitionResult,
   TerminalDispatchRequest,
+  TodoToggleResult,
   HistoryQuery
 } from '../shared/types'
 import type { HotkeyManager } from './hotkey'
@@ -112,6 +114,14 @@ function publicPrefs(p: Prefs): Prefs {
 
 function handle(channel: string, fn: (...args: any[]) => unknown): void {
   ipcMain.handle(channel, (_event, ...args) => wrap(() => fn(...args)))
+}
+
+async function closeLocalIssue(run: () => Promise<string | null>): Promise<{ identifier: string | null; warning: string | null }> {
+  try {
+    return { identifier: await run(), warning: null }
+  } catch (error) {
+    return { identifier: null, warning: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 async function availableProjects({ registry }: Services): Promise<Project[]> {
@@ -261,9 +271,16 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const card = await findCard(prefs.get().vaultPath, detail.item.id)
     return { ...detail, card }
   })
-  handle(Channels.tapdTransition, async (key: string, to: string, comment?: string) => {
-    await tapd.transition(key, to, comment)
-    return null
+  handle(Channels.tapdTransition, async (key: string, to: string, comment?: string): Promise<TapdTransitionResult> => {
+    let commentError: TapdTransitionResult['commentError'] = null
+    try {
+      await tapd.transition(key, to, comment)
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'TAPD_COMMENT_FAILED') throw error
+      commentError = toErrorInfo(error)
+    }
+    const close = (await tapd.closingStatus(key)) ? await closeLocalIssue(() => multica.closeByTapd(key)) : { identifier: null, warning: null }
+    return { ...close, commentError }
   })
   handle(Channels.tapdCreateCard, async (key: string, projectId: string) => {
     const project = await registry.require(projectId)
@@ -866,7 +883,17 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   const todo = new TodoController(services)
   handle(Channels.todoList, () => todo.list())
   handle(Channels.todoAdd, (text: string) => todo.add(text))
-  handle(Channels.todoToggle, (id: string) => todo.toggle(id))
+  handle(Channels.todoToggle, async (id: string): Promise<TodoToggleResult> => {
+    const before = (await todo.list()).find((item) => item.id === id)
+    const items = await todo.toggle(id)
+    const after = items.find((item) => item.id === id)
+    const issueId = after?.issue
+    const close =
+      before && after && !before.done && after.done && issueId
+        ? await closeLocalIssue(() => multica.closeLocal(issueId))
+        : { identifier: null, warning: null }
+    return { items, close }
+  })
   handle(Channels.todoRemove, (id: string) => todo.remove(id))
   handle(
     Channels.todoDispatch,

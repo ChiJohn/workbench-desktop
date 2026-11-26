@@ -12,6 +12,7 @@ import {
   type NormalizeContext,
   type Raw
 } from './normalize'
+import { closesTapd } from './closing'
 import type { TapdClient } from './tapdClient'
 
 const WORKSPACE_CONCURRENCY = 3
@@ -201,6 +202,13 @@ export class TapdService {
       const info = toErrorInfo(e)
       throw new AppError('TAPD_COMMENT_FAILED', `状态已改为「${target.label}」，备注没有写上：${info.message}`, info.detail)
     }
+  }
+
+  /** 当前状态是否应把关联的本机 Multica 任务标为完成 */
+  async closingStatus(key: string): Promise<boolean> {
+    const item = this.item(key)
+    const final = item.kind === 'task' ? false : (await this.workspaceMeta(item.workspaceId))[item.kind].final.has(item.status)
+    return closesTapd(item.kind, item.status, item.statusLabel, final)
   }
 
   /** 缺陷的创建人是 reporter，需求和任务是 creator */
