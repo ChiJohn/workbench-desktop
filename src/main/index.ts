@@ -5,8 +5,10 @@ import { Events } from '../shared/ipc'
 import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
 import type { ReportKind, TapdItem } from '../shared/types'
+import { resolveCliPath } from '../core/multica/multicaCli'
 import { HotkeyManager } from './hotkey'
 import { createAppIcon } from './icon'
+import { LocalDaemonKeeper } from './localDaemon'
 import { registerIpc } from './ipc'
 import { ReportController } from './report'
 import { KnowledgeController } from './knowledge'
@@ -182,6 +184,11 @@ function bootstrap(): void {
   )
   registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, send })
   poller.start()
+  const localDaemon = new LocalDaemonKeeper(
+    () => resolveCliPath({ configured: services.prefs.get().multica?.cliPath, env: process.env }),
+    app.getPath('userData')
+  )
+  localDaemon.start()
   const reminder = new ReportReminder({
     prefs: () => services.prefs.get().report?.reminders,
     exists: async (kind, range) => (await report.existing(kind, range)) !== null,
@@ -244,6 +251,7 @@ function bootstrap(): void {
   })
 
   app.on('will-quit', () => {
+    localDaemon.stop()
     poller.stop()
     reminder.stop()
     report.cancel()
