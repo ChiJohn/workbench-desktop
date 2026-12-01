@@ -41,6 +41,7 @@ import type {
   KnowledgeDraft,
   KnowledgeDraftRequest,
   KnowledgeSaveRequest,
+  HostTool,
   InboxItem,
   KnowledgeSearchGroup,
   AssistantContext,
@@ -89,6 +90,7 @@ export const Channels = {
   gitBranches: 'git.branches',
   gitCheckout: 'git.checkout',
   gitCreateBranch: 'git.createBranch',
+  gitMerge: 'git.merge',
   gitWorktrees: 'git.worktrees',
   runnerScripts: 'runner.scripts',
   runnerStart: 'runner.start',
@@ -193,10 +195,15 @@ export const Channels = {
   vaultInit: 'vault.init',
   appPickFolder: 'app.pickFolder',
   appOpenExternal: 'app.openExternal',
+  appHostTools: 'app.hostTools',
   multicaViewShow: 'multicaView.show',
   multicaViewBounds: 'multicaView.bounds',
   multicaViewHide: 'multicaView.hide',
   multicaViewCover: 'multicaView.cover',
+  apifoxViewShow: 'apifoxView.show',
+  apifoxViewBounds: 'apifoxView.bounds',
+  apifoxViewHide: 'apifoxView.hide',
+  apifoxViewCover: 'apifoxView.cover',
   stickyNoteRead: 'stickyNote.read',
   stickyNoteWrite: 'stickyNote.write',
   todoList: 'todo.list',
@@ -224,6 +231,8 @@ export const Events = {
   multicaOpen: 'multica:open',
   multicaProject: 'multica:project',
   multicaIssue: 'multica:issue',
+  apifoxOpen: 'apifox:open',
+  apifoxPage: 'apifox:page',
   assistantProgress: 'assistant:progress',
   projectCloneProgress: 'project:cloneProgress'
 } as const
@@ -248,6 +257,8 @@ export interface WorkbenchApi {
     branches(projectId: string): Promise<Result<BranchList>>
     checkout(projectId: string, branch: string): Promise<Result<null>>
     createBranch(projectId: string, branch: string, startPoint: string): Promise<Result<null>>
+    /** 把 source 合并到本地分支 target。冲突时取消，不强制覆盖 */
+    merge(projectId: string, source: string, target: string): Promise<Result<null>>
     worktrees(projectId: string): Promise<Result<GitWorktree[]>>
     changes(projectId: string): Promise<Result<WorktreeChange[]>>
     diff(projectId: string, path: string): Promise<Result<string>>
@@ -409,6 +420,8 @@ export interface WorkbenchApi {
     pickFolder(defaultPath?: string): Promise<Result<string | null>>
     /** 拖进来的文件在系统里的路径 */
     pathForFile(file: unknown): string
+    /** Git、Node、微信开发者工具、Multica、Claude 或 Cursor 是否在本机 */
+    hostTools(): Promise<Result<HostTool[]>>
   }
   /** 云端 Multica 用独立页面打开，登录凭证才能留下来 */
   multicaView: {
@@ -416,6 +429,12 @@ export interface WorkbenchApi {
     bounds(rect: { x: number; y: number; width: number; height: number }): Promise<Result<null>>
     hide(): Promise<Result<null>>
     /** 搜索、设置等全屏层打开时先让开 */
+    cover(covered: boolean): Promise<Result<null>>
+  }
+  apifoxView: {
+    show(url: string): Promise<Result<null>>
+    bounds(rect: { x: number; y: number; width: number; height: number }): Promise<Result<null>>
+    hide(): Promise<Result<null>>
     cover(covered: boolean): Promise<Result<null>>
   }
   stickyNote: {
@@ -459,6 +478,10 @@ export interface WorkbenchApi {
     multicaProject(cb: (projectId: string) => void): Unsubscribe
     /** 内嵌页面打开或离开某条任务。离开时为 null */
     multicaIssue(cb: (identifier: string | null) => void): Unsubscribe
+    /** 工作台里的链接要打开公司 Apifox */
+    apifoxOpen(cb: (url: string) => void): Unsubscribe
+    /** 内嵌 Apifox 打开了新页面 */
+    apifoxPage(cb: (page: { url: string; title: string }) => void): Unsubscribe
     assistantProgress(cb: (text: string) => void): Unsubscribe
     projectCloneProgress(cb: (progress: CloneProgress) => void): Unsubscribe
   }

@@ -7,6 +7,7 @@ describe('toolbar order', () => {
       'settings',
       'tasks',
       'multica',
+      'apifox',
       'reports',
       'knowledge',
       'bookmarks',

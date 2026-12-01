@@ -1,4 +1,4 @@
-export const TOOLBAR_IDS = ['overview', 'tasks', 'multica', 'reports', 'knowledge', 'bookmarks', 'gap', 'fetch', 'refresh', 'settings'] as const
+export const TOOLBAR_IDS = ['overview', 'tasks', 'multica', 'apifox', 'reports', 'knowledge', 'bookmarks', 'gap', 'fetch', 'refresh', 'settings'] as const
 
 export type ToolbarId = (typeof TOOLBAR_IDS)[number]
 

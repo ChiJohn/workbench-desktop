@@ -37,7 +37,7 @@ export interface Services {
 
 function defaultPrefs(): Prefs {
   return {
-    vaultPath: 'D:\\job\\code\\notes\\AI-Workbench',
+    vaultPath: 'D:\\job\\notes',
     hotkey: 'CommandOrControl+Alt+W',
     commandHotkey: DEFAULT_COMMAND_HOTKEY,
     vaultSearchHotkey: 'CommandOrControl+Shift+K',

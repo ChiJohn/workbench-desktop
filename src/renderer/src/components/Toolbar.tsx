@@ -75,7 +75,10 @@ export function Toolbar({ projects, taskCount }: Props) {
     if (next !== order) save(next)
   }
 
-  const nav = { projectId, workspace, settingsOpen, multicaOpen: useUi((s) => s.multicaOpen) }
+  const apifoxOpen = useUi((s) => s.apifoxOpen)
+  const openApifox = useUi((s) => s.openApifox)
+  const closeApifox = useUi((s) => s.closeApifox)
+  const nav = { projectId, workspace, settingsOpen, multicaOpen: useUi((s) => s.multicaOpen), apifoxOpen }
   const navClass = (id: 'overview' | 'settings' | WorkspaceId) =>
     toolbarActive(nav, id) ? 'btn btn-ghost active' : 'btn btn-ghost'
 
@@ -98,6 +101,14 @@ export function Toolbar({ projects, taskCount }: Props) {
       )
     }
     if (id === 'multica') return <button key={id} {...drag} className={`${navClass('multica')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('multica'))}>Multica</button>
+    if (id === 'apifox') {
+      const on = apifoxOpen && !settingsOpen
+      return (
+        <button key={id} {...drag} className={`${on ? 'btn btn-ghost active' : 'btn btn-ghost'}${dragging === id ? ' dragging' : ''}`} onClick={click(() => (on ? closeApifox() : openApifox()))}>
+          接口
+        </button>
+      )
+    }
     if (id === 'reports') return <button key={id} {...drag} className={`${navClass('reports')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('reports'))}>汇报</button>
     if (id === 'knowledge') return <button key={id} {...drag} className={`${navClass('knowledge')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('knowledge'))}>知识</button>
     if (id === 'bookmarks') return <button key={id} {...drag} className={`${navClass('bookmarks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('bookmarks'))}>收藏</button>

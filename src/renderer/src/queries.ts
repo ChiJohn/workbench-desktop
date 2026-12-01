@@ -249,6 +249,10 @@ export function useRegistry() {
   return useQuery({ queryKey: qk.registry, queryFn: () => unwrap(api.registry.list()) })
 }
 
+export function useHostTools(enabled: boolean) {
+  return useQuery({ queryKey: ['hostTools'], queryFn: () => unwrap(api.app.hostTools()), enabled, staleTime: 60_000 })
+}
+
 export async function noteLinkedClose(qc: QueryClient, close: LinkedClose): Promise<void> {
   if (close.identifier) toast.success(`${close.identifier} 已标为完成`)
   if (close.warning) toast.failure('关联的 Multica 没有标为完成', close.warning)
@@ -314,13 +318,15 @@ type GitAction =
   | { kind: 'pull' | 'fetch' | 'push'; id: string }
   | { kind: 'checkout'; id: string; branch: string }
   | { kind: 'createBranch'; id: string; branch: string; startPoint: string }
+  | { kind: 'merge'; id: string; source: string; target: string }
 
 const ACTION_LABELS: Record<GitAction['kind'], string> = {
   pull: 'pull',
   push: 'push',
   fetch: 'fetch',
   checkout: '切换分支',
-  createBranch: '新建分支'
+  createBranch: '新建分支',
+  merge: '合并分支'
 }
 
 export function useGitAction() {
@@ -338,6 +344,8 @@ export function useGitAction() {
           return unwrap(api.git.checkout(a.id, a.branch))
         case 'createBranch':
           return unwrap(api.git.createBranch(a.id, a.branch, a.startPoint))
+        case 'merge':
+          return unwrap(api.git.merge(a.id, a.source, a.target))
       }
     },
     onSuccess: (_data, a) => toast.success(`${ACTION_LABELS[a.kind]}完成`),

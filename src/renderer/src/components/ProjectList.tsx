@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { StatusMap } from '../../../shared/ipc'
 import type { Prefs, Project } from '../../../shared/types'
 import { dirsMatch } from '../../../shared/aiTerminal'
+import { isCompanyApifoxUrl } from '../../../shared/apifoxWeb'
 import { sidebarLinks } from '../../../shared/quickLinks'
 import { api } from '../api'
 import { healthOf, TYPE_LABELS, TYPE_ORDER } from '../format'
@@ -102,7 +103,15 @@ export function ProjectList({ projects, status, prefs }: Props) {
         <div className="quick-links">
           <h3 className="group-title">快速入口</h3>
           {sidebarLinks(prefs?.quickLinks).map((link) => (
-            <button key={link.url} className="project-item quick-link" title={link.url} onClick={() => void api.app.openExternal(link.url)}>
+            <button
+              key={link.url}
+              className="project-item quick-link"
+              title={link.url}
+              onClick={() => {
+                if (isCompanyApifoxUrl(link.url)) useUi.getState().openApifox(link.url)
+                else void api.app.openExternal(link.url)
+              }}
+            >
               <span className="project-name">{link.name}</span>
               <span className="quick-link-arrow">↗</span>
             </button>

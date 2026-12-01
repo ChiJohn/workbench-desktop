@@ -23,6 +23,7 @@ const api: WorkbenchApi = {
     branches: (id) => invoke(Channels.gitBranches, id),
     checkout: (id, branch) => invoke(Channels.gitCheckout, id, branch),
     createBranch: (id, branch, startPoint) => invoke(Channels.gitCreateBranch, id, branch, startPoint),
+    merge: (id, source, target) => invoke(Channels.gitMerge, id, source, target),
     worktrees: (id) => invoke(Channels.gitWorktrees, id),
     changes: (id) => invoke(Channels.gitChanges, id),
     diff: (id, path) => invoke(Channels.gitDiff, id, path),
@@ -161,13 +162,20 @@ const api: WorkbenchApi = {
   app: {
     openExternal: (url) => invoke(Channels.appOpenExternal, url),
     pickFolder: (defaultPath) => invoke(Channels.appPickFolder, defaultPath),
-    pathForFile: (file) => webUtils.getPathForFile(file as File)
+    pathForFile: (file) => webUtils.getPathForFile(file as File),
+    hostTools: () => invoke(Channels.appHostTools)
   },
   multicaView: {
     show: (url) => invoke(Channels.multicaViewShow, url),
     bounds: (rect) => invoke(Channels.multicaViewBounds, rect),
     hide: () => invoke(Channels.multicaViewHide),
     cover: (covered) => invoke(Channels.multicaViewCover, covered)
+  },
+  apifoxView: {
+    show: (url) => invoke(Channels.apifoxViewShow, url),
+    bounds: (rect) => invoke(Channels.apifoxViewBounds, rect),
+    hide: () => invoke(Channels.apifoxViewHide),
+    cover: (covered) => invoke(Channels.apifoxViewCover, covered)
   },
   stickyNote: {
     read: () => invoke(Channels.stickyNoteRead),
@@ -198,6 +206,8 @@ const api: WorkbenchApi = {
     multicaOpen: (cb) => subscribe<string>(Events.multicaOpen, cb),
     multicaProject: (cb) => subscribe<string>(Events.multicaProject, cb),
     multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),
+    apifoxOpen: (cb) => subscribe<string>(Events.apifoxOpen, cb),
+    apifoxPage: (cb) => subscribe<{ url: string; title: string }>(Events.apifoxPage, cb),
     assistantProgress: (cb) => subscribe(Events.assistantProgress, cb),
     projectCloneProgress: (cb) => subscribe(Events.projectCloneProgress, cb)
   }

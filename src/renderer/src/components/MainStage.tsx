@@ -16,6 +16,7 @@ import { useUi } from '../stores/ui'
 import { BookmarksPage } from './BookmarksPage'
 import { EmptyState } from './EmptyState'
 import { KnowledgePage } from './KnowledgePage'
+import { ApifoxWebPage } from './ApifoxWebPage'
 import { MulticaWebPage } from './MulticaWebPage'
 import { Overview } from './Overview'
 import { ProjectDetail } from './ProjectDetail'
@@ -68,6 +69,7 @@ export function MainStage({
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
   const multicaOpen = useUi((s) => s.multicaOpen)
+  const apifoxOpen = useUi((s) => s.apifoxOpen)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const closeWorkspace = useUi((s) => s.closeWorkspace)
   const mainRef = useRef<HTMLElement>(null)
@@ -102,7 +104,7 @@ export function MainStage({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return
       const ui = useUi.getState()
-      if (ui.commandOpen || ui.settingsOpen || (!ui.workspace && !ui.multicaOpen)) return
+      if (ui.commandOpen || ui.settingsOpen || (!ui.workspace && !ui.multicaOpen && !ui.apifoxOpen)) return
       if (document.querySelector('.modal-mask')) return
       const target = event.target
       if (
@@ -219,10 +221,10 @@ export function MainStage({
             onPointerDown={onSplitDown}
           />
         )}
-        {(workspace || multicaOpen) && (
+        {(workspace || multicaOpen || apifoxOpen) && (
           <div className="workspace-pane" ref={paneRef}>
             {workspace && workspace !== 'multica' && (
-              <div className="workspace-under" hidden={multicaOpen || undefined}>
+              <div className="workspace-under" hidden={multicaOpen || apifoxOpen || undefined}>
                 <div className="workspace-bar">
                   {overlay && project && (
                     <button type="button" className="workspace-project" onClick={closeWorkspace}>
@@ -247,9 +249,10 @@ export function MainStage({
               </div>
             )}
             {multicaOpen && <MulticaWebPage />}
+            {apifoxOpen && <ApifoxWebPage />}
           </div>
         )}
-        {!projectId && !workspace && !multicaOpen && (
+        {!projectId && !workspace && !multicaOpen && !apifoxOpen && (
           <div className="stage-base">
             {registryLoading ? (
               <div className="page hint">读取项目列表…</div>

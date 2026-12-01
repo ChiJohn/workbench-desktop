@@ -16,11 +16,42 @@
     "build:win": "electron-vite build && electron-builder --win --x64"
   },
   "build": {
+    "appId": "com.workbench.desktop",
+    "productName": "工作台",
+    "executableName": "Workbench",
     "npmRebuild": false,
     "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "release"
+    },
     "asarUnpack": [
       "**/node_modules/node-pty/**/*"
-    ]
+    ],
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "工作台",
+      "artifactName": "Workbench-Setup-${version}.${ext}"
+    },
+    "publish": null
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.5",

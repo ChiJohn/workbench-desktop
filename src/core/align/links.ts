@@ -1,3 +1,4 @@
+import { apifoxApiFromUrl, isApifoxHost } from '../../shared/apifoxWeb'
 import { AppError } from '../result'
 
 export interface FigmaLink {
@@ -38,13 +39,10 @@ export function classifyLink(raw: string): ClassifiedLink {
     if (!/^\/(design|file)\//.test(url.pathname)) throw new AppError('ALIGN_LINK', '只支持 Figma 节点链接和 Apifox 接口链接')
     return { kind: 'figma', url: url.toString(), nodeId, name: `节点 ${nodeId}` }
   }
-  if (host === 'app.apifox.com' || host === 'apifox.com') {
-    const projectId = url.pathname.match(/\/project\/(\d+)/)?.[1]
-    const apiId = url.pathname.match(/\/apis\/api-(\d+)/)?.[1]
-    if (!projectId || !apiId) {
-      throw new AppError('ALIGN_LINK', '无法识别的 Apifox 链接，请复制接口详情页的链接')
-    }
-    return { kind: 'apifox', url: url.toString(), projectId, apiId }
+  if (isApifoxHost(host)) {
+    const api = apifoxApiFromUrl(url.toString())
+    if (!api) throw new AppError('ALIGN_LINK', '无法识别的 Apifox 链接，请复制接口详情页的链接')
+    return { kind: 'apifox', url: api.url, projectId: api.projectId, apiId: api.apiId }
   }
   throw new AppError('ALIGN_LINK', '只支持 Figma 节点链接和 Apifox 接口链接')
 }

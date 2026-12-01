@@ -213,15 +213,7 @@ export class GitService {
   /** 有未提交的已跟踪改动时拒绝切换：git switch 会把改动静默带到目标分支 */
   async checkout(repoPath: string, branch: string): Promise<void> {
     assertBranchName(branch)
-    const dirty = await this.run(repoPath, ['status', '--porcelain', '--untracked-files=no'], QUICK_TIMEOUT)
-    if (dirty.trim()) {
-      const files = dirty.trim().split(/\r?\n/)
-      throw new AppError(
-        'DIRTY_WORKTREE',
-        `有 ${files.length} 个未提交的改动，请先提交或贮藏后再切换分支`,
-        dirty.trim()
-      )
-    }
+    await this.assertClean(repoPath)
     const name = branch.trim()
     if (await this.refExists(repoPath, `refs/remotes/${name}`)) {
       const slash = name.indexOf('/')
@@ -240,6 +232,35 @@ export class GitService {
     assertBranchName(branch)
     assertBranchName(startPoint)
     await this.run(repoPath, ['switch', '-c', branch.trim(), startPoint.trim()], SWITCH_TIMEOUT)
+  }
+
+  /** 把 source 合并进本地分支 target。不在 target 上时先切换。冲突则取消这次合并。 */
+  async merge(repoPath: string, source: string, target: string): Promise<void> {
+    assertBranchName(source)
+    assertBranchName(target)
+    const from = source.trim()
+    const into = target.trim()
+    if (from === into) throw new AppError('INVALID_BRANCH', '不能把一个分支合并到它自己')
+    if (!(await this.refExists(repoPath, `refs/heads/${into}`))) {
+      throw new AppError('INVALID_BRANCH', `目标分支不在本地：${into}`)
+    }
+    const sourceExists =
+      (await this.refExists(repoPath, `refs/heads/${from}`)) || (await this.refExists(repoPath, `refs/remotes/${from}`))
+    if (!sourceExists) throw new AppError('INVALID_BRANCH', `找不到要合并的分支：${from}`)
+
+    const current = (await this.run(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], QUICK_TIMEOUT)).trim()
+    if (current !== into) await this.checkout(repoPath, into)
+    else await this.assertClean(repoPath, '合并')
+
+    try {
+      await this.run(repoPath, ['merge', '--no-edit', from], SWITCH_TIMEOUT)
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'GIT_FAILED') throw error
+      const merging = await this.refExists(repoPath, 'MERGE_HEAD')
+      if (merging) await this.run(repoPath, ['merge', '--abort'], QUICK_TIMEOUT).catch(() => undefined)
+      const cancelled = merging ? '，已取消这次合并' : ''
+      throw new AppError('GIT_FAILED', `合并 ${from} 到 ${into} 没有完成${cancelled}：${error.message}`, error.detail ?? error.message)
+    }
   }
 
   /** 工作区改动（含未跟踪文件，逐个列出），路径为仓库内 / 分隔的相对路径 */
@@ -527,6 +548,13 @@ export class GitService {
     } catch {
       return null
     }
+  }
+
+  private async assertClean(repoPath: string, action = '切换分支'): Promise<void> {
+    const dirty = await this.run(repoPath, ['status', '--porcelain', '--untracked-files=no'], QUICK_TIMEOUT)
+    if (!dirty.trim()) return
+    const files = dirty.trim().split(/\r?\n/)
+    throw new AppError('DIRTY_WORKTREE', `有 ${files.length} 个未提交的改动，请先提交或贮藏后再${action}`, dirty.trim())
   }
 
   private async refExists(repoPath: string, ref: string): Promise<boolean> {

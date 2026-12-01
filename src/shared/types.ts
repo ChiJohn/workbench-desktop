@@ -554,6 +554,14 @@ export interface VaultInitResult {
   skipped: string[]
 }
 
+export interface HostTool {
+  id: 'git' | 'node' | 'wechat' | 'multica' | 'ai'
+  label: string
+  ok: boolean
+  /** 没找到时给同事看的说明 */
+  hint: string
+}
+
 /** 包含首尾的本地日期 YYYY-MM-DD */
 export interface ReportRange {
   start: string

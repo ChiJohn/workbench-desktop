@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../../shared/ipc'
-import type { OpenerKind, Prefs, Project } from '../../../shared/types'
+import type { BranchList, OpenerKind, Prefs, Project } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { relativeTime, TYPE_LABELS } from '../format'
 import { openWith, qk, useBranches, useGitAction, useSavePrefs } from '../queries'
@@ -52,14 +52,18 @@ export function ProjectDetail({ project, status, prefs }: Props) {
   const openEditor = useUi((s) => s.openProjectEditor)
   const [newBranch, setNewBranch] = useState<string | null>(null)
   const [baseBranch, setBaseBranch] = useState('')
+  const [merging, setMerging] = useState(false)
+  const [mergeFrom, setMergeFrom] = useState('')
+  const [mergeInto, setMergeInto] = useState('')
   const creating = newBranch !== null
-  const branches = useBranches(project.id, creating)
+  const branches = useBranches(project.id, creating || merging)
   const repoPrefs = prefs?.repos[project.id] ?? {}
   const r = status?.[project.id]
   const openers: OpenerKind[] =
     project.type === 'miniapp' ? ['cursor', 'terminal', 'explorer', 'wechat'] : ['cursor', 'terminal', 'explorer']
 
   const openCreateBranch = () => {
+    setMerging(false)
     setBaseBranch('')
     setNewBranch('')
   }
@@ -67,6 +71,19 @@ export function ProjectDetail({ project, status, prefs }: Props) {
   const cancelCreateBranch = () => {
     setNewBranch(null)
     setBaseBranch('')
+  }
+
+  const openMerge = () => {
+    cancelCreateBranch()
+    setMergeFrom('')
+    setMergeInto(r?.ok && r.data.branch ? r.data.branch : '')
+    setMerging(true)
+  }
+
+  const cancelMerge = () => {
+    setMerging(false)
+    setMergeFrom('')
+    setMergeInto('')
   }
 
   const submitBranch = (e: FormEvent) => {
@@ -79,6 +96,22 @@ export function ProjectDetail({ project, status, prefs }: Props) {
       startPoint: baseBranch.trim()
     })
     cancelCreateBranch()
+  }
+
+  const submitMerge = (e: FormEvent) => {
+    e.preventDefault()
+    const source = mergeFrom.trim()
+    const target = mergeInto.trim()
+    if (!source || !target || source === target) return
+    if (
+      !window.confirm(
+        `确认把 ${source} 合并到 ${target}？\n\n项目：${project.name}\n会先切到 ${target}。能快进就快进，否则生成一个合并提交。冲突时会取消这次合并。`
+      )
+    ) {
+      return
+    }
+    action.mutate({ kind: 'merge', id: project.id, source, target })
+    cancelMerge()
   }
 
   return (
@@ -224,11 +257,17 @@ export function ProjectDetail({ project, status, prefs }: Props) {
               >
                 fetch
               </button>
-              {!creating ? (
-                <button className="btn" disabled={action.isPending} onClick={openCreateBranch}>
-                  新建分支
-                </button>
-              ) : (
+              {!creating && !merging && (
+                <>
+                  <button className="btn" disabled={action.isPending} onClick={openCreateBranch}>
+                    新建分支
+                  </button>
+                  <button className="btn" disabled={action.isPending} onClick={openMerge}>
+                    合并分支
+                  </button>
+                </>
+              )}
+              {creating && (
                 <form className="inline-form" onSubmit={submitBranch}>
                   <select
                     className="mono"
@@ -269,6 +308,45 @@ export function ProjectDetail({ project, status, prefs }: Props) {
                     创建并切换
                   </button>
                   <button className="btn btn-ghost" type="button" onClick={cancelCreateBranch}>
+                    取消
+                  </button>
+                </form>
+              )}
+              {merging && (
+                <form className="inline-form" onSubmit={submitMerge}>
+                  <select
+                    className="mono"
+                    value={mergeFrom}
+                    onChange={(e) => setMergeFrom(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Escape' && cancelMerge()}
+                    aria-label="要合并的分支"
+                  >
+                    <option value="" disabled>
+                      {branches.isLoading ? '加载分支…' : '选择要合并的分支'}
+                    </option>
+                    <BranchChoices branches={branches.data} remote />
+                  </select>
+                  <span className="muted">合并到</span>
+                  <select
+                    className="mono"
+                    value={mergeInto}
+                    onChange={(e) => setMergeInto(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Escape' && cancelMerge()}
+                    aria-label="合并到的分支"
+                  >
+                    <option value="" disabled>
+                      {branches.isLoading ? '加载分支…' : '选择目标分支'}
+                    </option>
+                    <BranchChoices branches={branches.data} remote={false} />
+                  </select>
+                  <button
+                    className="btn btn-primary"
+                    type="submit"
+                    disabled={!mergeFrom.trim() || !mergeInto.trim() || mergeFrom.trim() === mergeInto.trim()}
+                  >
+                    合并
+                  </button>
+                  <button className="btn btn-ghost" type="button" onClick={cancelMerge}>
                     取消
                   </button>
                 </form>
@@ -321,5 +399,28 @@ export function ProjectDetail({ project, status, prefs }: Props) {
         </>
       )}
     </div>
+  )
+}
+
+function BranchChoices({ branches, remote }: { branches?: BranchList; remote: boolean }) {
+  return (
+    <>
+      <optgroup label="本地">
+        {(branches?.local ?? []).map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </optgroup>
+      {remote && (branches?.remote.length ?? 0) > 0 && (
+        <optgroup label="远程">
+          {branches?.remote.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
   )
 }

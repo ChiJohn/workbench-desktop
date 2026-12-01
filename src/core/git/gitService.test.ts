@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -103,6 +103,70 @@ describe('GitService', () => {
     await git.checkout(repo, 'origin/topic')
     expect((await git.status(repo)).branch).toBe('topic')
     expect((await git.status(repo)).upstream).toBe('origin/topic')
+  })
+
+  it('merges one local branch into another and switches to the target first', async () => {
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'on main')
+    await git.createBranch(repo, 'feature', 'main')
+    commit(repo, 'b.txt', 'on feature')
+    await git.merge(repo, 'feature', 'main')
+    expect((await git.status(repo)).branch).toBe('main')
+    expect(readFileSync(join(repo, 'b.txt'), 'utf8')).toBe('on feature')
+  })
+
+  it('merges a remote branch into a local branch', async () => {
+    const remote = join(root, 'remote.git')
+    sh(root, 'init', '-q', '--bare', '-b', 'main', remote)
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    sh(repo, 'remote', 'add', 'origin', remote)
+    sh(repo, 'push', '-q', '-u', 'origin', 'main')
+    sh(repo, 'switch', '-q', '-c', 'topic')
+    commit(repo, 'b.txt', 'topic')
+    sh(repo, 'push', '-q', 'origin', 'topic')
+    sh(repo, 'switch', '-q', 'main')
+    sh(repo, 'branch', '-q', '-D', 'topic')
+    await git.merge(repo, 'origin/topic', 'main')
+    expect(readFileSync(join(repo, 'b.txt'), 'utf8')).toBe('topic')
+    expect((await git.status(repo)).branch).toBe('main')
+  })
+
+  it('cancels a merge that conflicts and stays on the target', async () => {
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'base')
+    await git.createBranch(repo, 'feature', 'main')
+    writeFileSync(join(repo, 'a.txt'), 'feature')
+    sh(repo, 'add', '.')
+    sh(repo, 'commit', '-q', '-m', 'feature edit')
+    await git.checkout(repo, 'main')
+    writeFileSync(join(repo, 'a.txt'), 'main')
+    sh(repo, 'add', '.')
+    sh(repo, 'commit', '-q', '-m', 'main edit')
+    await expect(git.merge(repo, 'feature', 'main')).rejects.toMatchObject({
+      code: 'GIT_FAILED',
+      message: expect.stringContaining('已取消这次合并')
+    })
+    expect((await git.status(repo)).branch).toBe('main')
+    expect(existsSync(join(repo, '.git', 'MERGE_HEAD'))).toBe(false)
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('main')
+  })
+
+  it('refuses to merge a branch into itself, a missing branch, or a dirty worktree', async () => {
+    const repo = join(root, 'repo')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    await git.createBranch(repo, 'feature', 'main')
+    await git.checkout(repo, 'main')
+    await expect(git.merge(repo, 'main', 'main')).rejects.toMatchObject({ code: 'INVALID_BRANCH' })
+    await expect(git.merge(repo, 'missing', 'main')).rejects.toMatchObject({ code: 'INVALID_BRANCH' })
+    await expect(git.merge(repo, 'feature', 'missing')).rejects.toMatchObject({ code: 'INVALID_BRANCH' })
+    writeFileSync(join(repo, 'a.txt'), 'dirty')
+    await expect(git.merge(repo, 'feature', 'main')).rejects.toMatchObject({ code: 'DIRTY_WORKTREE' })
+    expect((await git.status(repo)).branch).toBe('main')
   })
 
   it('refuses to switch branches with uncommitted tracked changes', async () => {

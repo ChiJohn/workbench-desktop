@@ -1,47 +1,10 @@
-import { useEffect, useRef } from 'react'
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
 import { WORKSPACE_LABELS } from '../../../shared/workspaceNav'
 import { api } from '../api'
 import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../queries'
 import { useUi } from '../stores/ui'
 import { IssuePanel } from './IssuePanel'
-
-/** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。 */
-const ABOVE_PANEL = '.modal-mask, .settings-layer, .sticky-panel, .assistant-panel, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown'
-
-interface ViewBox {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-function overlaps(box: ViewBox, rect: DOMRect): boolean {
-  return box.x < rect.right && box.x + box.width > rect.left && box.y < rect.bottom && box.y + box.height > rect.top
-}
-
-/** 从面板范围里挖掉浮层。浮层盖住大半时返回 null，调用方整页藏起。 */
-function yieldToOverlays(host: DOMRect): ViewBox | null {
-  let box: ViewBox = { x: host.left, y: host.top, width: host.width, height: host.height }
-  const floor = host.width * host.height * 0.45
-  for (const node of document.querySelectorAll(ABOVE_PANEL)) {
-    const rect = node.getBoundingClientRect()
-    if (rect.width < 1 || rect.height < 1 || !overlaps(box, rect)) continue
-    const right = box.x + box.width
-    const bottom = box.y + box.height
-    const candidates: ViewBox[] = [
-      { x: box.x, y: box.y, width: Math.max(0, rect.left - box.x), height: box.height },
-      { x: rect.right, y: box.y, width: Math.max(0, right - rect.right), height: box.height },
-      { x: box.x, y: box.y, width: box.width, height: Math.max(0, rect.top - box.y) },
-      { x: box.x, y: rect.bottom, width: box.width, height: Math.max(0, bottom - rect.bottom) }
-    ]
-    const best = candidates.reduce((left, rightBox) => (left.width * left.height >= rightBox.width * rightBox.height ? left : rightBox))
-    if (best.width * best.height < floor) return null
-    box = best
-  }
-  if (box.width < 1 || box.height < 1) return null
-  return box
-}
+import { useEmbeddedView } from './useEmbeddedView'
 
 function panelAction(status?: string): '审查' | '回填' | null {
   if (status === 'in_review') return '审查'
@@ -82,49 +45,7 @@ export function MulticaWebPage() {
   const action = panelAction(detail.data?.issue.status)
   const showPanel = Boolean(issueId && action && !dismissed)
   const projects = useRegistry().data?.projects ?? []
-  const host = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const el = host.current
-    if (!el) return
-    let alive = true
-    const place = () => {
-      if (!alive) return
-      const rect = el.getBoundingClientRect()
-      if (rect.width < 1 || rect.height < 1) return
-      const next = yieldToOverlays(rect)
-      if (!next) {
-        void api.multicaView.cover(true)
-        return
-      }
-      void api.multicaView.bounds(next)
-      void api.multicaView.cover(false)
-    }
-    void api.multicaView.show(url).then(() => {
-      place()
-      requestAnimationFrame(place)
-    })
-    const observer = new ResizeObserver(place)
-    observer.observe(el)
-    const layers = new MutationObserver((records) => {
-      const moved = records.some((record) => {
-        const target = record.target instanceof Element ? record.target : record.target.parentElement
-        if (target?.closest(ABOVE_PANEL)) return true
-        const nodes = [...record.addedNodes, ...record.removedNodes]
-        return nodes.some((node) => node instanceof Element && (node.matches(ABOVE_PANEL) || node.querySelector(ABOVE_PANEL)))
-      })
-      if (moved) place()
-    })
-    layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
-    window.addEventListener('resize', place)
-    return () => {
-      alive = false
-      observer.disconnect()
-      layers.disconnect()
-      window.removeEventListener('resize', place)
-      void api.multicaView.hide()
-    }
-  }, [url, nav])
+  const host = useEmbeddedView(url, api.multicaView, nav)
 
   return (
     <div className="page multica-web-page">

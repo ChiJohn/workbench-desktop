@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { LogPanel } from './components/LogPanel'
 import { MainStage } from './components/MainStage'
 import { ProjectList } from './components/ProjectList'
@@ -6,6 +7,7 @@ import { StickyNote } from './components/StickyNote'
 import { AssistantDock } from './components/AssistantDock'
 import { Toasts } from './components/Toasts'
 import { Toolbar } from './components/Toolbar'
+import { ApiError } from './api'
 import { useApifoxStatus, useCnbStatus, useCnbSummary, usePrefs, useRegistry, useStatusAll, useTapdBoard, useTapdStatus } from './queries'
 import { DepositDialog } from './components/DepositDialog'
 import { CommandPalette } from './components/CommandPalette'
@@ -28,6 +30,13 @@ export function App() {
   const board = useTapdBoard(Boolean(tapdStatus.data?.hasToken))
   const projects = registry.data?.projects ?? []
   const status = useStatusAll(projects.length > 0)
+  const openedSetup = useRef(false)
+  useEffect(() => {
+    if (openedSetup.current) return
+    if (!(registry.error instanceof ApiError) || registry.error.code !== 'MAP_NOT_FOUND') return
+    openedSetup.current = true
+    useUi.getState().openSettings()
+  }, [registry.error])
 
   return (
     <div className={`app dock-${logDock}${logOpen ? ' log-open' : ''}`}>

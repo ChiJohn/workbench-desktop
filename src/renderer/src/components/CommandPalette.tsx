@@ -42,6 +42,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
   const qc = useQueryClient()
   const focusProject = useUi((s) => s.focusProject)
   const openWorkspace = useUi((s) => s.openWorkspace)
+  const openApifox = useUi((s) => s.openApifox)
   const showOverview = useUi((s) => s.showOverview)
   const openSettings = useUi((s) => s.openSettings)
   const sessions = useRuns((s) => s.sessions)
@@ -141,6 +142,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       { id: 'nav:overview', title: '前往：总览', kw: 'overview 总览 首页', act: () => showOverview() },
       { id: 'nav:tasks', title: '前往：任务中心（TAPD）', kw: 'tasks tapd 任务 需求 缺陷', act: () => openWorkspace('tasks') },
       { id: 'nav:multica', title: '前往：Multica', kw: 'multica 面板 网页 docker localhost 云端 智能体 审核', act: () => openWorkspace('multica') },
+      { id: 'nav:apifox', title: '前往：接口（Apifox）', kw: 'apifox 接口 文档 evertro', act: () => openApifox() },
       { id: 'nav:reports', title: '前往：汇报（日报 / 周报 / 月报）', kw: 'reports 汇报 日报 周报 月报', act: () => openWorkspace('reports') },
       { id: 'nav:knowledge', title: '前往：知识与收件箱', kw: 'knowledge 知识 问答 搜索 收件 图谱', act: () => openWorkspace('knowledge') },
       { id: 'nav:bookmarks', title: '前往：收藏书签', kw: 'bookmarks 收藏 书签 链接', act: () => openWorkspace('bookmarks') },
@@ -259,7 +261,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
     }
 
     return list
-  }, [projects, prefs, tapdItems, multicaIssues.data, sessions, focusProject, openWorkspace, showOverview, openSettings, projectId, worktrees.data, qc])
+  }, [projects, prefs, tapdItems, multicaIssues.data, sessions, focusProject, openWorkspace, openApifox, showOverview, openSettings, projectId, worktrees.data, qc])
 
   const filtered = useMemo(() => {
     const terms = query.trim()

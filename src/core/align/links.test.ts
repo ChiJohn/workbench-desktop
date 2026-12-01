@@ -21,6 +21,11 @@ describe('classifyLink', () => {
   })
 
   it('reads an apifox api link', () => {
+    expect(classifyLink('https://apifox-web.evertro.tech/#/project/12/apis/api-34')).toMatchObject({
+      kind: 'apifox',
+      projectId: '12',
+      apiId: '34'
+    })
     expect(classifyLink('https://app.apifox.com/link/project/6575355/apis/api-513070612')).toEqual({
       kind: 'apifox',
       url: 'https://app.apifox.com/link/project/6575355/apis/api-513070612',

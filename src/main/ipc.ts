@@ -20,7 +20,10 @@ import {
   upsertVaultTerminalTaskCard
 } from '../core/tasks/terminalDispatch'
 import { mapLimit } from '../core/concurrency'
-import { desktopExe, multicaRuntimeEnv } from '../core/multica/multicaCli'
+import { desktopExe, multicaRuntimeEnv, resolveCliPath } from '../core/multica/multicaCli'
+import { execCommand } from '../core/exec'
+import { detectWechatCli } from '../core/release/devtoolsPath'
+import { cursorAgentInstalled, hostTools } from '../core/setup/hostTools'
 import { dispatchDescription } from '../core/multica/multicaService'
 import { resolveRepoPath } from '../core/git/worktrees'
 import { AppError, toErrorInfo, wrap } from '../core/result'
@@ -65,6 +68,7 @@ import type {
   HistoryQuery
 } from '../shared/types'
 import type { HotkeyManager } from './hotkey'
+import type { ApifoxPanel } from './apifoxView'
 import type { MulticaPanel, ViewBounds } from './multicaView'
 import type { ReportController } from './report'
 import type { KnowledgeController } from './knowledge'
@@ -104,6 +108,7 @@ export interface IpcDeps {
   projects: ProjectAdmin
   clones: RepoClone
   multicaPanel: MulticaPanel
+  apifoxPanel: ApifoxPanel
   send(channel: string, payload?: unknown): void
 }
 
@@ -129,7 +134,7 @@ async function availableProjects({ registry }: Services): Promise<Project[]> {
   return projects.filter((p) => p.available)
 }
 
-export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, send }: IpcDeps): void {
+export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, apifoxPanel, send }: IpcDeps): void {
   const { registry, git, runner, launcher, prefs, release, tapd, tapdToken, apifoxToken, cnbToken, multica } = services
   const align = new AlignController({
     vault: () => prefs.get().vaultPath,
@@ -193,6 +198,10 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   })
   handle(Channels.gitCreateBranch, async (id: string, branch: string, startPoint: string) => {
     await git.createBranch(await repoPath(id), branch, startPoint)
+    return null
+  })
+  handle(Channels.gitMerge, async (id: string, source: string, target: string) => {
+    await git.merge(await repoPath(id), source, target)
     return null
   })
 
@@ -863,6 +872,52 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.multicaViewCover, (covered: boolean) => {
     multicaPanel.cover(Boolean(covered))
     return null
+  })
+  handle(Channels.apifoxViewShow, (url: string) => {
+    apifoxPanel.show(url)
+    return null
+  })
+  handle(Channels.apifoxViewBounds, (rect: ViewBounds) => {
+    apifoxPanel.bounds(rect)
+    return null
+  })
+  handle(Channels.apifoxViewHide, () => {
+    apifoxPanel.hide()
+    return null
+  })
+  handle(Channels.apifoxViewCover, (covered: boolean) => {
+    apifoxPanel.cover(Boolean(covered))
+    return null
+  })
+
+  handle(Channels.appHostTools, async () => {
+    const configuredWechat = prefs.get().wechatDevtoolsCli
+    const wechatCli = configuredWechat && existsSync(configuredWechat) ? configuredWechat : await detectWechatCli()
+    const multicaCli = resolveCliPath({ configured: prefs.get().multica?.cliPath, env: process.env })
+    const which = async (bin: string) => {
+      try {
+        const found = await execCommand('where.exe', [bin], { timeoutMs: 5000 })
+        return found.code === 0 && Boolean(found.stdout.trim())
+      } catch {
+        return false
+      }
+    }
+    const [git, node, claude, cursorOnPath, multicaOnPath] = await Promise.all([
+      which('git'),
+      which('node'),
+      which('claude'),
+      which('cursor-agent'),
+      which('multica')
+    ])
+    const multicaIsFile = /[\\/]/.test(multicaCli)
+    return hostTools({
+      git,
+      node,
+      wechat: Boolean(wechatCli),
+      multica: multicaIsFile ? existsSync(multicaCli) : multicaOnPath,
+      claude,
+      cursor: cursorOnPath || cursorAgentInstalled(process.env, existsSync)
+    })
   })
 
   handle(Channels.appOpenExternal, async (url: string) => {

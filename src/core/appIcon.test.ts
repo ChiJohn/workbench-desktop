@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderAppIcon } from './appIcon'
+import { iconIco, renderAppIcon } from './appIcon'
 
 const pixel = (buf: Buffer, size: number, x: number, y: number) => {
   const i = (y * size + x) * 4
@@ -23,5 +23,18 @@ describe('app icon', () => {
     expect(pixel(buf, size, 8, 8)).toEqual([255, 255, 255, 255])
     expect(pixel(buf, size, 16, 16)).toEqual([60, 42, 30, 255])
     expect(pixel(buf, size, 23, 8)).toEqual([255, 255, 255, 255])
+  })
+
+  it('writes a 32-bit ico with transparent corners masked out', () => {
+    const size = 16
+    const ico = iconIco(renderAppIcon(size, 'bright'))
+    expect(ico.readUInt16LE(0)).toBe(0)
+    expect(ico.readUInt16LE(2)).toBe(1)
+    expect(ico.readUInt16LE(4)).toBe(1)
+    expect(ico.readUInt8(6)).toBe(size)
+    expect(ico.readUInt16LE(12)).toBe(32)
+    expect(ico.readInt32LE(30)).toBe(size * 2)
+    expect(ico.subarray(62, 62 + size * size * 4).includes(255)).toBe(true)
+    expect(ico[62 + size * size * 4]).not.toBe(0)
   })
 })

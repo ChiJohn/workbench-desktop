@@ -1,3 +1,4 @@
+import { apifoxOpenApiUrl } from '../../shared/apifoxWeb'
 import { AppError } from '../result'
 import { type FoundOperation, requireOperation } from './contract'
 import type { ApifoxLink } from './links'
@@ -27,18 +28,25 @@ export class ApifoxClient {
   ) {}
 
   async operation(link: ApifoxLink): Promise<{ doc: Cached['doc']; found: FoundOperation }> {
-    const doc = await this.exportProject(link.projectId)
+    const doc = await this.exportProject(link)
     return { doc, found: requireOperation(doc, link.apiId) }
   }
 
-  private async exportProject(projectId: string): Promise<Cached['doc']> {
+  private async exportProject(link: ApifoxLink): Promise<Cached['doc']> {
     const token = this.deps.token()
     if (!token) throw new AppError('APIFOX_TOKEN', '先在「设置 → Apifox」填写访问令牌')
+    let host = ''
+    try {
+      host = new URL(link.url).hostname
+    } catch {
+      host = ''
+    }
+    const projectId = `${host}:${link.projectId}`
     const hit = this.cache.get(projectId)
     if (hit && this.deps.now() - hit.at < TTL_MS) return hit.doc
     let response: Response
     try {
-      response = await this.deps.fetch(`https://api.apifox.com/v1/projects/${projectId}/export-openapi?locale=zh-CN`, {
+      response = await this.deps.fetch(apifoxOpenApiUrl(link), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,

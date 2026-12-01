@@ -586,6 +586,41 @@ h2 {
   background: #fff;
 }
 
+.apifox-picker {
+  flex: none;
+  width: min(360px, 42%);
+  overflow: auto;
+  padding: 12px 14px;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.apifox-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.apifox-picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.apifox-picker-item:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .multica-web-body .task-detail {
   position: static;
   flex: none;

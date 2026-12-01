@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Prefs, RegistryResult, TapdBoard, TapdStatus } from '../../../shared/types'
-import { api, unwrap } from '../api'
-import { qk, refreshTapdBoard, useSavePrefs } from '../queries'
+import { ApiError, api, unwrap } from '../api'
+import { qk, refreshTapdBoard, useHostTools, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { MulticaSettings } from './MulticaSettings'
@@ -135,7 +135,7 @@ function ApifoxSettings({ status }: { status?: TapdStatus }) {
           value={token}
           onChange={(e) => setToken(e.target.value)}
         />
-        <small>用系统加密存储，只在主进程拉取接口契约时使用</small>
+        <small>用系统加密存储，只在主进程拉取接口契约时使用。工具栏「接口」打开公司 Apifox，在某个接口页可以把它加到 Multica 任务。</small>
       </label>
       <div className="button-row">
         <button className="btn btn-primary" type="button" disabled={busy || !token.trim()} onClick={() => applyToken(token.trim())}>
@@ -227,6 +227,8 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
   const save = useSavePrefs()
   const [form, setForm] = useState<Prefs | null>(prefs ?? null)
   const [initing, setIniting] = useState(false)
+  const tools = useHostTools(true)
+  const needsVault = registryError instanceof ApiError && registryError.code === 'MAP_NOT_FOUND'
 
   useEffect(() => {
     if (prefs && !form) setForm(prefs)
@@ -315,6 +317,21 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
       <div className="page-header">
         <h1>设置</h1>
       </div>
+      {needsVault && <p className="hint">笔记目录还不存在，或里面还没有工作台的项目.md。确认下面的路径后，点「初始化 vault」。</p>}
+      {tools.data && tools.data.some((tool) => !tool.ok) && (
+        <section className="card">
+          <h2>本机还缺这些工具</h2>
+          {tools.data
+            .filter((tool) => !tool.ok)
+            .map((tool) => (
+              <p key={tool.id}>
+                {tool.label}
+                <small className="hint"> {tool.hint}</small>
+              </p>
+            ))}
+          <small className="hint">这些要装在这台电脑上，安装包里不带。</small>
+        </section>
+      )}
       <form className="card form" onSubmit={submit}>
         <label>
           <span>Obsidian vault 路径</span>

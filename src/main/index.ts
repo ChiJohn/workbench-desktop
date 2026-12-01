@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
 import { join } from 'node:path'
 import { DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
 import { Events } from '../shared/ipc'
+import { isCompanyApifoxUrl } from '../shared/apifoxWeb'
 import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
 import type { ReportKind, TapdItem } from '../shared/types'
@@ -19,6 +20,7 @@ import { createServices, ensureWechatCli } from './services'
 import { TapdPoller } from './tapdPoller'
 import { createTray } from './tray'
 import { stopOcrService } from './paddleRecognize'
+import { ApifoxPanel } from './apifoxView'
 import { MulticaPanel } from './multicaView'
 
 let win: BrowserWindow | null = null
@@ -58,11 +60,19 @@ function createWindow(): BrowserWindow {
       window.webContents.send(Events.multicaOpen, url)
       return { action: 'deny' }
     }
+    if (isCompanyApifoxUrl(url)) {
+      window.webContents.send(Events.apifoxOpen, url)
+      return { action: 'deny' }
+    }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (e, url) => {
     e.preventDefault()
+    if (isCompanyApifoxUrl(url)) {
+      window.webContents.send(Events.apifoxOpen, url)
+      return
+    }
     const panel = multicaPanelUrl(url, multicaWebUrl())
     if (panel) window.webContents.send(Events.multicaOpen, panel)
   })
@@ -182,7 +192,8 @@ function bootstrap(): void {
     () => services.prefs.get().multica?.webUrl,
     send
   )
-  registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, send })
+  const apifoxPanel = new ApifoxPanel(() => win, send)
+  registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, apifoxPanel, send })
   poller.start()
   const localDaemon = new LocalDaemonKeeper(
     () => resolveCliPath({ configured: services.prefs.get().multica?.cliPath, env: process.env }),

@@ -103,6 +103,8 @@ export function useGlobalEvents(): void {
       api.on.reportProgress((text) => useReport.getState().setProgress(text)),
       api.on.knowledgeProgress((text) => useKnowledge.getState().setProgress(text)),
       api.on.multicaOpen((url) => useUi.getState().openMultica(url)),
+      api.on.apifoxOpen((url) => useUi.getState().openApifox(url)),
+      api.on.apifoxPage((page) => useUi.getState().setApifoxPage(page.url, page.title)),
       api.on.multicaProject((projectId) => {
         const web = qc
           .getQueriesData<MulticaWebProjects>({ queryKey: qk.multicaWeb })

@@ -1,0 +1,92 @@
+import { useEffect, useRef } from 'react'
+
+/** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。 */
+const ABOVE_PANEL = '.modal-mask, .settings-layer, .sticky-panel, .assistant-panel, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown'
+
+interface ViewBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface EmbeddedView {
+  show(url: string): Promise<unknown>
+  bounds(rect: ViewBox): Promise<unknown>
+  hide(): Promise<unknown>
+  cover(covered: boolean): Promise<unknown>
+}
+
+function overlaps(box: ViewBox, rect: DOMRect): boolean {
+  return box.x < rect.right && box.x + box.width > rect.left && box.y < rect.bottom && box.y + box.height > rect.top
+}
+
+/** 从面板范围里挖掉浮层。浮层盖住大半时返回 null，调用方整页藏起。 */
+function yieldToOverlays(host: DOMRect): ViewBox | null {
+  let box: ViewBox = { x: host.left, y: host.top, width: host.width, height: host.height }
+  const floor = host.width * host.height * 0.45
+  for (const node of document.querySelectorAll(ABOVE_PANEL)) {
+    const rect = node.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1 || !overlaps(box, rect)) continue
+    const right = box.x + box.width
+    const bottom = box.y + box.height
+    const candidates: ViewBox[] = [
+      { x: box.x, y: box.y, width: Math.max(0, rect.left - box.x), height: box.height },
+      { x: rect.right, y: box.y, width: Math.max(0, right - rect.right), height: box.height },
+      { x: box.x, y: box.y, width: box.width, height: Math.max(0, rect.top - box.y) },
+      { x: box.x, y: rect.bottom, width: box.width, height: Math.max(0, bottom - rect.bottom) }
+    ]
+    const best = candidates.reduce((left, rightBox) => (left.width * left.height >= rightBox.width * rightBox.height ? left : rightBox))
+    if (best.width * best.height < floor) return null
+    box = best
+  }
+  if (box.width < 1 || box.height < 1) return null
+  return box
+}
+
+/** 把一块原生页面铺到 host 上，并在浮层盖住时让开。 */
+export function useEmbeddedView(url: string, view: EmbeddedView, refreshKey = 0) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    let alive = true
+    const place = () => {
+      if (!alive) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 1 || rect.height < 1) return
+      const next = yieldToOverlays(rect)
+      if (!next) {
+        void view.cover(true)
+        return
+      }
+      void view.bounds(next)
+      void view.cover(false)
+    }
+    void view.show(url).then(() => {
+      place()
+      requestAnimationFrame(place)
+    })
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    const layers = new MutationObserver((records) => {
+      const moved = records.some((record) => {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        if (target?.closest(ABOVE_PANEL)) return true
+        const nodes = [...record.addedNodes, ...record.removedNodes]
+        return nodes.some((node) => node instanceof Element && (node.matches(ABOVE_PANEL) || node.querySelector(ABOVE_PANEL)))
+      })
+      if (moved) place()
+    })
+    layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+    window.addEventListener('resize', place)
+    return () => {
+      alive = false
+      observer.disconnect()
+      layers.disconnect()
+      window.removeEventListener('resize', place)
+      void view.hide()
+    }
+  }, [url, refreshKey, view])
+  return host
+}

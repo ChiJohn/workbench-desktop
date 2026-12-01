@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { isCompanyApifoxUrl } from '../../../shared/apifoxWeb'
 import { bookmarkList, prepareBookmark } from '../../../shared/quickLinks'
 import type { QuickLink } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
+import { useUi } from '../stores/ui'
 
 export function BookmarksPage({ links }: { links?: QuickLink[] }) {
   const save = useSavePrefs()
@@ -37,6 +39,10 @@ export function BookmarksPage({ links }: { links?: QuickLink[] }) {
   }
 
   const open = async (href: string) => {
+    if (isCompanyApifoxUrl(href)) {
+      useUi.getState().openApifox(href)
+      return
+    }
     try {
       await unwrap(api.app.openExternal(href))
     } catch (error) {
