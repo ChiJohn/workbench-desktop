@@ -198,6 +198,7 @@ h2 {
 }
 
 .toolbar-actions .btn-ghost {
+  position: relative;
   border-radius: 6px;
 }
 
@@ -205,6 +206,19 @@ h2 {
   background: var(--accent-soft);
   color: var(--accent);
   box-shadow: none;
+}
+
+.toolbar-actions .btn-ghost.opened::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.75;
+  transform: translateX(-50%);
 }
 
 .toolbar-actions .btn {
@@ -531,22 +545,30 @@ h2 {
   padding-top: 16px;
 }
 
-.workspace-under {
-  display: contents;
-}
-
-.workspace-under[hidden] {
-  display: none !important;
-}
-
-.workspace-pane:has(.multica-web-page) {
+.workspace-pane {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.workspace-pane:has(.multica-web-page) .workspace-bar {
-  flex: none;
+.workspace-pane[hidden] {
+  display: none !important;
+}
+
+.workspace-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace-panel[hidden] {
+  display: none !important;
+}
+
+.workspace-panel.web-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .page.multica-web-page {

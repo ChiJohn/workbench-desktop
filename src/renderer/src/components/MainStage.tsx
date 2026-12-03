@@ -68,8 +68,7 @@ export function MainStage({
 }: Props) {
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
-  const multicaOpen = useUi((s) => s.multicaOpen)
-  const apifoxOpen = useUi((s) => s.apifoxOpen)
+  const openedWorkspaces = useUi((s) => s.openedWorkspaces)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const closeWorkspace = useUi((s) => s.closeWorkspace)
   const mainRef = useRef<HTMLElement>(null)
@@ -104,7 +103,7 @@ export function MainStage({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return
       const ui = useUi.getState()
-      if (ui.commandOpen || ui.settingsOpen || (!ui.workspace && !ui.multicaOpen && !ui.apifoxOpen)) return
+      if (ui.commandOpen || ui.settingsOpen || !ui.workspace) return
       if (document.querySelector('.modal-mask')) return
       const target = event.target
       if (
@@ -126,8 +125,9 @@ export function MainStage({
 
   useEffect(() => {
     const el = paneRef.current
-    if (!el || (!workspace && !multicaOpen)) return
+    if (!el || !workspace) return
     const measure = () => {
+      if (el.clientWidth < 1) return
       const next = el.clientWidth < COMPACT_PANE
       setPaneNarrow((prev) => (prev === next ? prev : next))
     }
@@ -135,10 +135,10 @@ export function MainStage({
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [workspace, multicaOpen, projectId])
+  }, [workspace, projectId])
 
   const project = projectId ? projects.find((item) => item.id === projectId) : undefined
-  const stageOpen = Boolean(workspace || multicaOpen)
+  const stageOpen = Boolean(workspace)
   const overlay = Boolean(stageOpen && projectId && mainNarrow)
   const splitLayout = Boolean(stageOpen && projectId && !overlay)
   const compact = Boolean(stageOpen && (overlay || paneNarrow))
@@ -221,38 +221,52 @@ export function MainStage({
             onPointerDown={onSplitDown}
           />
         )}
-        {(workspace || multicaOpen || apifoxOpen) && (
-          <div className="workspace-pane" ref={paneRef}>
-            {workspace && workspace !== 'multica' && (
-              <div className="workspace-under" hidden={multicaOpen || apifoxOpen || undefined}>
-                <div className="workspace-bar">
-                  {overlay && project && (
-                    <button type="button" className="workspace-project" onClick={closeWorkspace}>
-                      {project.name}
-                      {branch ? <span className="muted"> · {branch}</span> : null}
-                    </button>
+        {openedWorkspaces.length > 0 && (
+          <div className="workspace-pane" ref={paneRef} hidden={!workspace || undefined}>
+            {openedWorkspaces.map((id) => {
+              const active = workspace === id && !settingsOpen
+              const isWeb = id === 'multica' || id === 'apifox'
+              return (
+                <div
+                  key={id}
+                  className={`workspace-panel${isWeb ? ' web-panel' : ''}`}
+                  hidden={workspace !== id || undefined}
+                >
+                  {id === 'multica' ? (
+                    <MulticaWebPage active={active} />
+                  ) : id === 'apifox' ? (
+                    <ApifoxWebPage active={active} />
+                  ) : (
+                    <>
+                      <div className="workspace-bar">
+                        {overlay && project && (
+                          <button type="button" className="workspace-project" onClick={closeWorkspace}>
+                            {project.name}
+                            {branch ? <span className="muted"> · {branch}</span> : null}
+                          </button>
+                        )}
+                        <span className="workspace-title">{WORKSPACE_LABELS[id]}</span>
+                        <span className="spacer" />
+                        <button type="button" className="btn btn-small btn-ghost" onClick={closeWorkspace}>
+                          关闭
+                        </button>
+                      </div>
+                      <WorkspacePage
+                        id={id}
+                        compact={compact}
+                        projects={projects}
+                        prefs={prefs}
+                        tapdStatus={tapdStatus}
+                        board={board}
+                      />
+                    </>
                   )}
-                  <span className="workspace-title">{WORKSPACE_LABELS[workspace]}</span>
-                  <span className="spacer" />
-                  <button type="button" className="btn btn-small btn-ghost" onClick={closeWorkspace}>
-                    关闭
-                  </button>
                 </div>
-                <WorkspacePage
-                  id={workspace}
-                  compact={compact}
-                  projects={projects}
-                  prefs={prefs}
-                  tapdStatus={tapdStatus}
-                  board={board}
-                />
-              </div>
-            )}
-            {multicaOpen && <MulticaWebPage />}
-            {apifoxOpen && <ApifoxWebPage />}
+              )
+            })}
           </div>
         )}
-        {!projectId && !workspace && !multicaOpen && !apifoxOpen && (
+        {!projectId && !workspace && (
           <div className="stage-base">
             {registryLoading ? (
               <div className="page hint">读取项目列表…</div>
@@ -290,7 +304,7 @@ function WorkspacePage({
   board: UseQueryResult<TapdBoard>
 }) {
   if (id === 'tasks') return <TasksPane status={tapdStatus} board={board} projects={projects} prefs={prefs} compact={compact} />
-  if (id === 'multica') return null
+  if (id === 'multica' || id === 'apifox') return null
   if (id === 'reports') return <ReportsPane prefs={prefs} />
   if (id === 'knowledge') return <KnowledgePane projects={projects} />
   return <BookmarksPane links={prefs?.quickLinks} />

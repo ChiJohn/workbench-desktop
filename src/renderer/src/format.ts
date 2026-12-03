@@ -5,11 +5,12 @@ export const TYPE_LABELS: Record<ProjectType, string> = {
   h5: 'H5',
   admin: '后台',
   pc: 'PC',
+  backend: '后端',
   cli: 'CLI',
   other: '其他'
 }
 
-export const TYPE_ORDER: ProjectType[] = ['miniapp', 'h5', 'admin', 'pc', 'cli', 'other']
+export const TYPE_ORDER: ProjectType[] = ['miniapp', 'h5', 'admin', 'pc', 'backend', 'cli', 'other']
 
 export function relativeTime(timestamp: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))

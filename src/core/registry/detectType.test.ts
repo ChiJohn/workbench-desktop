@@ -38,6 +38,14 @@ describe('detectType', () => {
     await writeFile(join(vben, 'package.json'), JSON.stringify({ dependencies: { '@vben/utils': '1' } }))
     expect(await detectType(vben)).toBe('admin')
 
+    const maven = await dir()
+    await writeFile(join(maven, 'pom.xml'), '<project/>')
+    expect(await detectType(maven)).toBe('backend')
+
+    const nest = await dir()
+    await writeFile(join(nest, 'package.json'), JSON.stringify({ dependencies: { '@nestjs/core': '10' } }))
+    expect(await detectType(nest)).toBe('backend')
+
     expect(await detectType(join(await dir(), 'missing'))).toBe('other')
   })
 

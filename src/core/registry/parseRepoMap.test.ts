@@ -61,6 +61,16 @@ describe('parseRepoMap edge cases', () => {
     expect(projects[0]).toMatchObject({ name: 'A', obsidianLink: 'Projects/A/主页', type: 'h5' })
   })
 
+  it('maps backend type labels', () => {
+    const { projects } = parseRepoMap(
+      doc([
+        '| [[Projects/Api/主页]] | `D:\\api` | 后端仓库 | |',
+        '| [[Projects/Svc/主页]] | `D:\\svc` | 后端服务 | |'
+      ])
+    )
+    expect(projects.map((p) => p.type)).toEqual(['backend', 'backend'])
+  })
+
   it('falls back to the last path segment when the link is not a project homepage', () => {
     const { projects } = parseRepoMap(doc(['| [[Notes/Foo]] | `D:\\foo` | 前端仓库 | |']))
     expect(projects[0]).toMatchObject({ name: 'Foo', type: 'other', typeLabel: '前端仓库', note: '' })

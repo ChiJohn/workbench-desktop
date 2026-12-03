@@ -1,33 +1,36 @@
 import { useMemo, useState } from 'react'
 import { matchesCommandQuery } from '../../../core/command/commandQuery'
-import { apifoxApiFromUrl, apifoxIssueComment, COMPANY_APIFOX_WEB_URL } from '../../../shared/apifoxWeb'
+import { apifoxApiFromUrl, apifoxIssueComment, COMPANY_APIFOX_WEB_URL, type ApifoxApiRef } from '../../../shared/apifoxWeb'
 import { api, unwrap } from '../api'
 import { useMulticaPageUrl, useMulticaWebIssues } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { useEmbeddedView } from './useEmbeddedView'
 
-export function ApifoxWebPage() {
+export function ApifoxWebPage({ active = true }: { active?: boolean }) {
   const url = useUi((s) => s.apifoxUrl) || COMPANY_APIFOX_WEB_URL
+  const nav = useUi((s) => s.apifoxNav)
   const pageUrl = useUi((s) => s.apifoxPageUrl)
   const title = useUi((s) => s.apifoxTitle)
+  const seen = useUi((s) => s.apifoxApi)
   const closeApifox = useUi((s) => s.closeApifox)
-  const host = useEmbeddedView(url, api.apifoxView)
-  const apiRef = apifoxApiFromUrl(pageUrl)
+  const host = useEmbeddedView(url, api.apifoxView, nav, active)
+  const apiRef = seen ?? apifoxApiFromUrl(pageUrl)
   const [picking, setPicking] = useState(false)
+  const label = apiRef ? [apiRef.method, apiRef.path].filter(Boolean).join(' ') || apiRef.name || title || `api-${apiRef.apiId}` : pageUrl || url
 
   return (
     <div className="page multica-web-page">
       <div className="multica-web-bar">
         <span className="muted">接口</span>
-        <span className="muted mono multica-web-url" title={pageUrl || url}>
-          {apiRef ? title || `api-${apiRef.apiId}` : pageUrl || url}
+        <span className="muted mono multica-web-url" title={apiRef?.name || pageUrl || url}>
+          {label}
         </span>
         <button
           className="btn btn-small"
           type="button"
           disabled={!apiRef}
-          title={apiRef ? '把这个接口加到一条 Multica 任务' : '先打开一个接口详情'}
+          title={apiRef ? '把这个接口加到一条 Multica 任务' : '先打开一条接口文档'}
           onClick={() => setPicking((open) => !open)}
         >
           {picking ? '收起' : '加到任务'}
@@ -38,18 +41,17 @@ export function ApifoxWebPage() {
       </div>
       <div className="multica-web-body">
         <div className="multica-web-host" ref={host} />
-        {picking && apiRef && <ApifoxTaskPicker apiUrl={apiRef.url} title={title} onDone={() => setPicking(false)} />}
+        {picking && apiRef && <ApifoxTaskPicker apiRef={apiRef} title={title} onDone={() => setPicking(false)} />}
       </div>
     </div>
   )
 }
 
-function ApifoxTaskPicker({ apiUrl, title, onDone }: { apiUrl: string; title: string; onDone(): void }) {
+function ApifoxTaskPicker({ apiRef, title, onDone }: { apiRef: ApifoxApiRef; title: string; onDone(): void }) {
   const pageUrl = useMulticaPageUrl()
   const issues = useMulticaWebIssues(pageUrl)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
-  const apiRef = apifoxApiFromUrl(apiUrl)
   const rows = useMemo(() => {
     const list = issues.data ?? []
     return list
@@ -73,7 +75,7 @@ function ApifoxTaskPicker({ apiUrl, title, onDone }: { apiUrl: string; title: st
   return (
     <aside className="apifox-picker">
       <h2>加到 Multica 任务</h2>
-      <p className="hint">写一条评论，带上当前接口的链接。任务来自当前 Multica 页面。</p>
+      <p className="hint">写一条评论，带上这条接口的方法和路径。任务来自当前 Multica 页面。</p>
       <input className="mono" autoFocus placeholder="编号或标题，例如 297" value={query} onChange={(event) => setQuery(event.target.value)} />
       {issues.isPending && <p className="hint">正在读取任务…</p>}
       {issues.isError && <p className="error-text">{issues.error.message}</p>}

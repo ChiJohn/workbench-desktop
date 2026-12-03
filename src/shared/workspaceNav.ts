@@ -1,10 +1,11 @@
-export const WORKSPACE_IDS = ['tasks', 'multica', 'reports', 'knowledge', 'bookmarks'] as const
+export const WORKSPACE_IDS = ['tasks', 'multica', 'apifox', 'reports', 'knowledge', 'bookmarks'] as const
 
 export type WorkspaceId = (typeof WORKSPACE_IDS)[number]
 
 export const WORKSPACE_LABELS: Record<WorkspaceId, string> = {
   tasks: '任务',
   multica: 'Multica',
+  apifox: '接口',
   reports: '汇报',
   knowledge: '知识',
   bookmarks: '收藏'
@@ -13,6 +14,7 @@ export const WORKSPACE_LABELS: Record<WorkspaceId, string> = {
 export interface WorkspaceNav {
   projectId: string | null
   workspace: WorkspaceId | null
+  openedWorkspaces: WorkspaceId[]
   settingsOpen: boolean
 }
 
@@ -24,14 +26,15 @@ const SPLIT_MIN = 0.32
 const SPLIT_MAX = 0.5
 
 export function openWorkspace(state: WorkspaceNav, id: WorkspaceId): WorkspaceNav {
-  return { ...state, workspace: id, settingsOpen: false }
+  const openedWorkspaces = state.openedWorkspaces.includes(id) ? state.openedWorkspaces : [...state.openedWorkspaces, id]
+  return { ...state, workspace: id, openedWorkspaces, settingsOpen: false }
 }
 
 export function closeWorkspace(state: WorkspaceNav): WorkspaceNav {
   return { ...state, workspace: null }
 }
 
-/** Toolbar click. A visible page toggles shut. A page hidden under settings is revealed. */
+/** Toolbar click. A visible page toggles shut (kept alive). A page hidden under settings is revealed. */
 export function toggleWorkspace(state: WorkspaceNav, id: WorkspaceId): WorkspaceNav {
   if (state.settingsOpen) return openWorkspace(state, id)
   if (state.workspace === id) return closeWorkspace(state)
@@ -48,8 +51,8 @@ export function clickProject(state: WorkspaceNav, id: string): WorkspaceNav {
   return state
 }
 
-export function showOverview(_state: WorkspaceNav): WorkspaceNav {
-  return { projectId: null, workspace: null, settingsOpen: false }
+export function showOverview(state: WorkspaceNav): WorkspaceNav {
+  return { ...state, projectId: null, workspace: null, settingsOpen: false }
 }
 
 export function clearProject(state: WorkspaceNav): WorkspaceNav {
@@ -80,16 +83,15 @@ export function assistantView(state: WorkspaceNav): string {
   return 'overview'
 }
 
-export function toolbarActive(
-  state: WorkspaceNav & { multicaOpen?: boolean; apifoxOpen?: boolean },
-  id: 'overview' | 'settings' | WorkspaceId
-): boolean {
-  if (state.apifoxOpen && !state.settingsOpen) return false
-  if (state.multicaOpen && !state.settingsOpen) return id === 'multica'
+export function toolbarActive(state: WorkspaceNav, id: 'overview' | 'settings' | WorkspaceId): boolean {
   if (id === 'settings') return state.settingsOpen
   if (state.settingsOpen) return false
   if (id === 'overview') return state.projectId === null && state.workspace === null
   return state.workspace === id
+}
+
+export function isWorkspaceOpened(state: Pick<WorkspaceNav, 'openedWorkspaces'>, id: WorkspaceId): boolean {
+  return state.openedWorkspaces.includes(id)
 }
 
 export function workspaceOverlay(mainWidth: number): boolean {

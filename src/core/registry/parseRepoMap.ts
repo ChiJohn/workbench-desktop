@@ -17,6 +17,10 @@ export const TYPE_MAP: Record<string, ProjectType> = {
   H5应用: 'h5',
   后台前端仓库: 'admin',
   PC前端仓库: 'pc',
+  后端仓库: 'backend',
+  后端服务: 'backend',
+  后端应用: 'backend',
+  后端: 'backend',
   CLI仓库: 'cli'
 }
 

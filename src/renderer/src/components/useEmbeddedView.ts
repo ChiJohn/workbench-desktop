@@ -44,29 +44,43 @@ function yieldToOverlays(host: DOMRect): ViewBox | null {
   return box
 }
 
-/** 把一块原生页面铺到 host 上，并在浮层盖住时让开。 */
-export function useEmbeddedView(url: string, view: EmbeddedView, refreshKey = 0) {
+function placeHost(el: HTMLDivElement, view: EmbeddedView): void {
+  const rect = el.getBoundingClientRect()
+  if (rect.width < 1 || rect.height < 1) return
+  const next = yieldToOverlays(rect)
+  if (!next) {
+    void view.cover(true)
+    return
+  }
+  void view.bounds(next)
+  void view.cover(false)
+}
+
+/** 把一块原生页面铺到 host 上，切到后台或浮层盖住时让开但不重新加载。 */
+export function useEmbeddedView(url: string, view: EmbeddedView, refreshKey = 0, active = true) {
   const host = useRef<HTMLDivElement>(null)
+  const activeRef = useRef(active)
+  activeRef.current = active
+
+  useEffect(() => {
+    void view.show(url).then(() => {
+      if (activeRef.current && host.current) placeHost(host.current, view)
+    })
+  }, [url, refreshKey, view])
+
   useEffect(() => {
     const el = host.current
-    if (!el) return
+    if (!el || !active) {
+      void view.cover(true)
+      return
+    }
     let alive = true
     const place = () => {
-      if (!alive) return
-      const rect = el.getBoundingClientRect()
-      if (rect.width < 1 || rect.height < 1) return
-      const next = yieldToOverlays(rect)
-      if (!next) {
-        void view.cover(true)
-        return
-      }
-      void view.bounds(next)
-      void view.cover(false)
+      if (!alive || !activeRef.current) return
+      placeHost(el, view)
     }
-    void view.show(url).then(() => {
-      place()
-      requestAnimationFrame(place)
-    })
+    place()
+    const raf = requestAnimationFrame(place)
     const observer = new ResizeObserver(place)
     observer.observe(el)
     const layers = new MutationObserver((records) => {
@@ -82,11 +96,14 @@ export function useEmbeddedView(url: string, view: EmbeddedView, refreshKey = 0)
     window.addEventListener('resize', place)
     return () => {
       alive = false
+      cancelAnimationFrame(raf)
       observer.disconnect()
       layers.disconnect()
       window.removeEventListener('resize', place)
-      void view.hide()
     }
-  }, [url, refreshKey, view])
+  }, [active, view])
+
+  useEffect(() => () => void view.hide(), [view])
+
   return host
 }

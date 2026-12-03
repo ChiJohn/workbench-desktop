@@ -6,7 +6,7 @@ export interface AppErrorInfo {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: AppErrorInfo }
 
-export type ProjectType = 'miniapp' | 'h5' | 'admin' | 'pc' | 'cli' | 'other'
+export type ProjectType = 'miniapp' | 'h5' | 'admin' | 'pc' | 'backend' | 'cli' | 'other'
 
 /** 写回 项目.md 时使用的类型文字 */
 export const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
@@ -14,6 +14,7 @@ export const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
   h5: 'H5 应用',
   admin: '后台前端仓库',
   pc: 'PC 前端仓库',
+  backend: '后端仓库',
   cli: 'CLI 仓库',
   other: '其他'
 }

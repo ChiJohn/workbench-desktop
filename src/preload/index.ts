@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { ApifoxApiRef } from '../shared/apifoxWeb'
 import { Channels, Events, type WorkbenchApi } from '../shared/ipc'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
@@ -208,6 +209,7 @@ const api: WorkbenchApi = {
     multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),
     apifoxOpen: (cb) => subscribe<string>(Events.apifoxOpen, cb),
     apifoxPage: (cb) => subscribe<{ url: string; title: string }>(Events.apifoxPage, cb),
+    apifoxApi: (cb) => subscribe<ApifoxApiRef | null>(Events.apifoxApi, cb),
     assistantProgress: (cb) => subscribe(Events.assistantProgress, cb),
     projectCloneProgress: (cb) => subscribe(Events.projectCloneProgress, cb)
   }

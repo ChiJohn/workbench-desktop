@@ -1,3 +1,4 @@
+import type { ApifoxApiRef } from './apifoxWeb'
 import type {
   BranchList,
   MulticaCommitRequest,
@@ -233,6 +234,7 @@ export const Events = {
   multicaIssue: 'multica:issue',
   apifoxOpen: 'apifox:open',
   apifoxPage: 'apifox:page',
+  apifoxApi: 'apifox:api',
   assistantProgress: 'assistant:progress',
   projectCloneProgress: 'project:cloneProgress'
 } as const
@@ -482,6 +484,8 @@ export interface WorkbenchApi {
     apifoxOpen(cb: (url: string) => void): Unsubscribe
     /** 内嵌 Apifox 打开了新页面 */
     apifoxPage(cb: (page: { url: string; title: string }) => void): Unsubscribe
+    /** 点开了一条具体接口。整页跳转离开时为 null */
+    apifoxApi(cb: (api: ApifoxApiRef | null) => void): Unsubscribe
     assistantProgress(cb: (text: string) => void): Unsubscribe
     projectCloneProgress(cb: (progress: CloneProgress) => void): Unsubscribe
   }

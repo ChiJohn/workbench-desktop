@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { DEFAULT_COMMAND_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
 import type { Project } from '../../../shared/types'
 import { moveToolbarItem, normalizeToolbarOrder, type ToolbarId } from '../../../shared/toolbarOrder'
-import { toolbarActive, type WorkspaceId } from '../../../shared/workspaceNav'
+import { isWorkspaceOpened, toolbarActive, WORKSPACE_LABELS, type WorkspaceId } from '../../../shared/workspaceNav'
 import { qk, useFetchAll, usePrefs } from '../queries'
 import { useUi } from '../stores/ui'
 
@@ -26,6 +26,7 @@ export function Toolbar({ projects, taskCount }: Props) {
   const qc = useQueryClient()
   const projectId = useUi((s) => s.projectId)
   const workspace = useUi((s) => s.workspace)
+  const openedWorkspaces = useUi((s) => s.openedWorkspaces)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const toggleWorkspace = useUi((s) => s.toggleWorkspace)
   const showOverview = useUi((s) => s.showOverview)
@@ -75,12 +76,18 @@ export function Toolbar({ projects, taskCount }: Props) {
     if (next !== order) save(next)
   }
 
-  const apifoxOpen = useUi((s) => s.apifoxOpen)
-  const openApifox = useUi((s) => s.openApifox)
-  const closeApifox = useUi((s) => s.closeApifox)
-  const nav = { projectId, workspace, settingsOpen, multicaOpen: useUi((s) => s.multicaOpen), apifoxOpen }
-  const navClass = (id: 'overview' | 'settings' | WorkspaceId) =>
-    toolbarActive(nav, id) ? 'btn btn-ghost active' : 'btn btn-ghost'
+  const nav = { projectId, workspace, openedWorkspaces, settingsOpen }
+  const navClass = (id: 'overview' | 'settings' | WorkspaceId) => {
+    if (toolbarActive(nav, id)) return 'btn btn-ghost active'
+    if (id !== 'overview' && id !== 'settings' && isWorkspaceOpened(nav, id)) return 'btn btn-ghost opened'
+    return 'btn btn-ghost'
+  }
+  const workspaceTip = (id: WorkspaceId) => {
+    const label = WORKSPACE_LABELS[id]
+    if (toolbarActive(nav, id)) return `收起「${label}」面板（后台保持状态）`
+    if (isWorkspaceOpened(nav, id)) return `切换到已打开的「${label}」面板`
+    return `打开「${label}」面板`
+  }
 
   const button = (id: ToolbarId) => {
     const drag = {
@@ -94,24 +101,17 @@ export function Toolbar({ projects, taskCount }: Props) {
     if (id === 'overview') return <button key={id} {...drag} className={`${navClass('overview')}${dragging === id ? ' dragging' : ''}`} onClick={click(showOverview)}>总览</button>
     if (id === 'tasks') {
       return (
-        <button key={id} {...drag} className={`${navClass('tasks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('tasks'))}>
+        <button key={id} {...drag} title={workspaceTip('tasks')} className={`${navClass('tasks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('tasks'))}>
           任务
           {taskCount !== undefined && taskCount > 0 && <span className="count-badge">{taskCount}</span>}
         </button>
       )
     }
-    if (id === 'multica') return <button key={id} {...drag} className={`${navClass('multica')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('multica'))}>Multica</button>
-    if (id === 'apifox') {
-      const on = apifoxOpen && !settingsOpen
-      return (
-        <button key={id} {...drag} className={`${on ? 'btn btn-ghost active' : 'btn btn-ghost'}${dragging === id ? ' dragging' : ''}`} onClick={click(() => (on ? closeApifox() : openApifox()))}>
-          接口
-        </button>
-      )
-    }
-    if (id === 'reports') return <button key={id} {...drag} className={`${navClass('reports')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('reports'))}>汇报</button>
-    if (id === 'knowledge') return <button key={id} {...drag} className={`${navClass('knowledge')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('knowledge'))}>知识</button>
-    if (id === 'bookmarks') return <button key={id} {...drag} className={`${navClass('bookmarks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('bookmarks'))}>收藏</button>
+    if (id === 'multica') return <button key={id} {...drag} title={workspaceTip('multica')} className={`${navClass('multica')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('multica'))}>Multica</button>
+    if (id === 'apifox') return <button key={id} {...drag} title={workspaceTip('apifox')} className={`${navClass('apifox')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('apifox'))}>接口</button>
+    if (id === 'reports') return <button key={id} {...drag} title={workspaceTip('reports')} className={`${navClass('reports')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('reports'))}>汇报</button>
+    if (id === 'knowledge') return <button key={id} {...drag} title={workspaceTip('knowledge')} className={`${navClass('knowledge')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('knowledge'))}>知识</button>
+    if (id === 'bookmarks') return <button key={id} {...drag} title={workspaceTip('bookmarks')} className={`${navClass('bookmarks')}${dragging === id ? ' dragging' : ''}`} onClick={click(() => toggleWorkspace('bookmarks'))}>收藏</button>
     if (id === 'fetch') {
       return (
         <button key={id} {...drag} className={`btn${dragging === id ? ' dragging' : ''}`} disabled={fetchAll.isPending} onClick={click(() => fetchAll.mutate())}>

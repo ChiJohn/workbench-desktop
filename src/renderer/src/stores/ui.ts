@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ReportKind } from '../../../shared/types'
-import { COMPANY_APIFOX_WEB_URL } from '../../../shared/apifoxWeb'
+import { COMPANY_APIFOX_WEB_URL, type ApifoxApiRef } from '../../../shared/apifoxWeb'
 import { multicaIssueKeyFromUrl } from '../../../shared/multicaWeb'
 import {
   clearProject,
@@ -23,6 +23,7 @@ export type LogDock = 'bottom' | 'right' | 'left' | 'maximized'
 interface UiState {
   projectId: string | null
   workspace: WorkspaceId | null
+  openedWorkspaces: WorkspaceId[]
   settingsOpen: boolean
   search: string
   logOpen: boolean
@@ -42,14 +43,14 @@ interface UiState {
   multicaUrl: string | null
   /** 同一地址再次跳转时也重新加载 */
   multicaNav: number
-  /** 内嵌 Multica 盖在当前页面上，不替换任务、汇报等面板 */
-  multicaOpen: boolean
   /** 内嵌的公司 Apifox */
-  apifoxOpen: boolean
   apifoxUrl: string
+  apifoxNav: number
   /** 内嵌页当前地址和标题，用来判断是不是某个接口 */
   apifoxPageUrl: string
   apifoxTitle: string
+  /** 页面刚拉到的那条接口。地址栏没有接口号时靠它 */
+  apifoxApi: ApifoxApiRef | null
   openWorkspace(id: WorkspaceId): void
   toggleWorkspace(id: WorkspaceId): void
   closeWorkspace(): void
@@ -78,6 +79,7 @@ interface UiState {
   openApifox(url?: string): void
   closeApifox(): void
   setApifoxPage(url: string, title: string): void
+  setApifoxApi(api: ApifoxApiRef | null): void
   /** 任务完成后待沉淀的任务卡 */
   deposit: { task: string; title: string; project: string } | null
   offerDeposit(deposit: { task: string; title: string; project: string }): void
@@ -129,17 +131,23 @@ function loadCollapsedCards(): Record<string, boolean> {
 }
 
 function navOf(state: WorkspaceNav): WorkspaceNav {
-  return { projectId: state.projectId, workspace: state.workspace, settingsOpen: state.settingsOpen }
+  return {
+    projectId: state.projectId,
+    workspace: state.workspace,
+    openedWorkspaces: state.openedWorkspaces,
+    settingsOpen: state.settingsOpen
+  }
 }
 
 export const useUi = create<UiState>((set) => ({
   projectId: null,
   workspace: null,
-  multicaOpen: false,
-  apifoxOpen: false,
+  openedWorkspaces: [],
   apifoxUrl: COMPANY_APIFOX_WEB_URL,
+  apifoxNav: 0,
   apifoxPageUrl: '',
   apifoxTitle: '',
+  apifoxApi: null,
   settingsOpen: false,
   search: '',
   logOpen: true,
@@ -151,33 +159,17 @@ export const useUi = create<UiState>((set) => ({
   dismissedIssueId: null,
   multicaUrl: null,
   multicaNav: 0,
-  openWorkspace: (id) =>
-    set((state) =>
-      id === 'multica'
-        ? { multicaOpen: true, apifoxOpen: false, settingsOpen: false }
-        : { ...openWorkspace(navOf(state), id), multicaOpen: false, apifoxOpen: false }
-    ),
-  toggleWorkspace: (id) =>
-    set((state) => {
-      if (id === 'multica') return { multicaOpen: !state.multicaOpen, apifoxOpen: false, settingsOpen: false }
-      if (state.multicaOpen && !state.settingsOpen && state.workspace === id) return { multicaOpen: false }
-      return { ...toggleWorkspace(navOf(state), id), multicaOpen: false, apifoxOpen: false }
-    }),
-  closeWorkspace: () => set((state) => ({ ...closeWorkspace(navOf(state)), multicaOpen: false, apifoxOpen: false })),
+  openWorkspace: (id) => set((state) => openWorkspace(navOf(state), id)),
+  toggleWorkspace: (id) => set((state) => toggleWorkspace(navOf(state), id)),
+  closeWorkspace: () => set((state) => closeWorkspace(navOf(state))),
   focusProject: (id) => set((state) => focusProject(navOf(state), id)),
   clickProject: (id) => set((state) => clickProject(navOf(state), id)),
-  showOverview: () => set((state) => ({ ...showOverview(navOf(state)), multicaOpen: false, apifoxOpen: false })),
+  showOverview: () => set((state) => showOverview(navOf(state))),
   clearProject: () => set((state) => clearProject(navOf(state))),
   openSettings: () => set((state) => openSettings(navOf(state))),
   closeSettings: () => set((state) => closeSettings(navOf(state))),
   toggleSettings: () => set((state) => toggleSettings(navOf(state))),
-  escapeWorkspace: () =>
-    set((state) => {
-      if (state.settingsOpen) return escapeWorkspace(navOf(state))
-      if (state.apifoxOpen) return { apifoxOpen: false }
-      if (state.multicaOpen) return { multicaOpen: false }
-      return escapeWorkspace(navOf(state))
-    }),
+  escapeWorkspace: () => set((state) => escapeWorkspace(navOf(state))),
   setSearch: (search) => set({ search }),
   setLogOpen: (logOpen) =>
     set((state) => ({
@@ -208,12 +200,10 @@ export const useUi = create<UiState>((set) => ({
     })),
   dismissIssuePanel: () => set((state) => ({ dismissedIssueId: state.issueId })),
   showIssuePanel: () => set({ dismissedIssueId: null }),
-  closeMultica: () => set({ multicaOpen: false }),
+  closeMultica: () => set((state) => closeWorkspace(navOf(state))),
   openIssue: (identifier, url) =>
     set((state) => ({
-      settingsOpen: false,
-      multicaOpen: true,
-      apifoxOpen: false,
+      ...openWorkspace(navOf(state), 'multica'),
       issueId: identifier,
       dismissedIssueId: null,
       ...(url ? { multicaUrl: url } : {}),
@@ -223,23 +213,19 @@ export const useUi = create<UiState>((set) => ({
     set((state) => {
       const issueId = url ? multicaIssueKeyFromUrl(url) : state.issueId
       return {
-        settingsOpen: false,
-        multicaOpen: true,
-        apifoxOpen: false,
-        ...(url ? { multicaUrl: url, issueId } : {}),
-        dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null,
-        multicaNav: state.multicaNav + 1
+        ...openWorkspace(navOf(state), 'multica'),
+        ...(url ? { multicaUrl: url, issueId, multicaNav: state.multicaNav + 1 } : {}),
+        dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null
       }
     }),
   openApifox: (url) =>
-    set({
-      settingsOpen: false,
-      multicaOpen: false,
-      apifoxOpen: true,
-      ...(url ? { apifoxUrl: url } : {})
-    }),
-  closeApifox: () => set({ apifoxOpen: false }),
+    set((state) => ({
+      ...openWorkspace(navOf(state), 'apifox'),
+      ...(url ? { apifoxUrl: url, apifoxNav: state.apifoxNav + 1 } : {})
+    })),
+  closeApifox: () => set((state) => closeWorkspace(navOf(state))),
   setApifoxPage: (apifoxPageUrl, apifoxTitle) => set({ apifoxPageUrl, apifoxTitle }),
+  setApifoxApi: (apifoxApi) => set({ apifoxApi }),
   deposit: null,
   offerDeposit: (deposit) => set({ deposit }),
   clearDeposit: () => set({ deposit: null }),

@@ -4,6 +4,7 @@ import type { ProjectType } from '../../shared/types'
 
 const ADMIN = ['element-plus', 'element-ui', 'antd', 'ant-design-vue']
 const H5 = ['vant', 'antd-mobile']
+const BACKEND = ['@nestjs/core', 'express', 'fastify', 'koa', 'hono', '@midwayjs/core', 'egg']
 
 function depsOf(pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }): string[] {
   return [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]
@@ -24,6 +25,7 @@ export async function detectType(dir: string): Promise<ProjectType> {
     }
   }
   if (await exists('project.config.json')) return 'miniapp'
+  if ((await exists('pom.xml')) || (await exists('build.gradle')) || (await exists('build.gradle.kts'))) return 'backend'
   if ((await exists('go.mod')) || (await exists('Cargo.toml'))) return 'cli'
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
   try {
@@ -34,5 +36,6 @@ export async function detectType(dir: string): Promise<ProjectType> {
   const deps = depsOf(pkg)
   if (deps.some((d) => d.startsWith('@vben/')) || hasAny(deps, ADMIN)) return 'admin'
   if (deps.some((d) => d.startsWith('@nutui/')) || hasAny(deps, H5)) return 'h5'
+  if (hasAny(deps, BACKEND)) return 'backend'
   return 'other'
 }

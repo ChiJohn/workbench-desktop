@@ -1,5 +1,4 @@
 import { CLOUD_MULTICA_WEB_URL, DEFAULT_MULTICA_WEB_URL, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
-import { WORKSPACE_LABELS } from '../../../shared/workspaceNav'
 import { api } from '../api'
 import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../queries'
 import { useUi } from '../stores/ui'
@@ -26,7 +25,7 @@ function sameOrigin(url: string, base: string): boolean {
   }
 }
 
-export function MulticaWebPage() {
+export function MulticaWebPage({ active = true }: { active?: boolean }) {
   const prefs = usePrefs()
   const configured = normalizeMulticaWebUrl(prefs.data?.multica?.webUrl)
   const local = localWebUrl(configured)
@@ -34,7 +33,6 @@ export function MulticaWebPage() {
   const nav = useUi((s) => s.multicaNav)
   const openMultica = useUi((s) => s.openMultica)
   const closeMultica = useUi((s) => s.closeMultica)
-  const underWorkspace = useUi((s) => s.workspace)
   const cloud = url.startsWith('https://multica.ai') || url.startsWith('https://www.multica.ai')
   const issueId = useUi((s) => s.issueId)
   const dismissed = useUi((s) => s.dismissedIssueId) === issueId
@@ -45,7 +43,7 @@ export function MulticaWebPage() {
   const action = panelAction(detail.data?.issue.status)
   const showPanel = Boolean(issueId && action && !dismissed)
   const projects = useRegistry().data?.projects ?? []
-  const host = useEmbeddedView(url, api.multicaView, nav)
+  const host = useEmbeddedView(url, api.multicaView, nav, active)
 
   return (
     <div className="page multica-web-page">
@@ -62,11 +60,6 @@ export function MulticaWebPage() {
         {issueId && action && dismissed && (
           <button className="btn btn-small btn-ghost" type="button" onClick={showIssuePanel}>
             {action}
-          </button>
-        )}
-        {underWorkspace && underWorkspace !== 'multica' && (
-          <button className="btn btn-small" type="button" onClick={() => closeMultica()}>
-            返回{WORKSPACE_LABELS[underWorkspace]}
           </button>
         )}
         <button className="btn btn-small btn-ghost" type="button" onClick={() => closeMultica()}>

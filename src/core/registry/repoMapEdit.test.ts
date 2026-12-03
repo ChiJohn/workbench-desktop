@@ -59,6 +59,8 @@ describe('repoMapEdit', () => {
   it('keeps an unknown type label when the type does not change', () => {
     expect(writtenType('other', '桌面应用')).toBe('桌面应用')
     expect(writtenType('miniapp', '桌面应用')).toBe('小程序应用')
+    expect(writtenType('backend')).toBe('后端仓库')
+    expect(writtenType('backend', '后端服务')).toBe('后端服务')
     const next = updateRow(DOC, 'd:\\code\\c', row({ name: '丙', repoPath: 'D:\\code\\c', type: 'other', typeLabel: '桌面应用', note: '改了' }), '2026-10-26')
     expect(next).toContain('| [[项目/丙/主页]] | `D:\\code\\c` | 桌面应用 | 改了 |')
     expect(next).toContain('甲的说明')

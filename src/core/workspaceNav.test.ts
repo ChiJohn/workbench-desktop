@@ -8,6 +8,7 @@ import {
   closeWorkspace,
   escapeWorkspace,
   focusProject,
+  isWorkspaceOpened,
   loadWorkspaceSplit,
   openSettings,
   openWorkspace,
@@ -20,11 +21,16 @@ import {
   type WorkspaceNav
 } from '../shared/workspaceNav'
 
-const base: WorkspaceNav = { projectId: 'repo-a', workspace: null, settingsOpen: false }
+const base: WorkspaceNav = { projectId: 'repo-a', workspace: null, openedWorkspaces: [], settingsOpen: false }
 
 describe('workspace navigation', () => {
   it('opens a workspace without dropping the project', () => {
-    expect(openWorkspace(base, 'tasks')).toEqual({ projectId: 'repo-a', workspace: 'tasks', settingsOpen: false })
+    expect(openWorkspace(base, 'tasks')).toEqual({
+      projectId: 'repo-a',
+      workspace: 'tasks',
+      openedWorkspaces: ['tasks'],
+      settingsOpen: false
+    })
   })
 
   it('keeps the same workspace open when asked again', () => {
@@ -32,17 +38,43 @@ describe('workspace navigation', () => {
     expect(openWorkspace(open, 'tasks')).toEqual(open)
   })
 
+  it('keeps previously opened workspaces alive when switching or closing', () => {
+    const first = openWorkspace(base, 'tasks')
+    const second = toggleWorkspace(first, 'apifox')
+    expect(second).toEqual({
+      projectId: 'repo-a',
+      workspace: 'apifox',
+      openedWorkspaces: ['tasks', 'apifox'],
+      settingsOpen: false
+    })
+    const switchedBack = toggleWorkspace(second, 'tasks')
+    expect(switchedBack.workspace).toBe('tasks')
+    expect(switchedBack.openedWorkspaces).toEqual(['tasks', 'apifox'])
+
+    const hidden = toggleWorkspace(switchedBack, 'tasks')
+    expect(hidden).toEqual({
+      projectId: 'repo-a',
+      workspace: null,
+      openedWorkspaces: ['tasks', 'apifox'],
+      settingsOpen: false
+    })
+    expect(isWorkspaceOpened(hidden, 'tasks')).toBe(true)
+    expect(isWorkspaceOpened(hidden, 'apifox')).toBe(true)
+    expect(isWorkspaceOpened(hidden, 'reports')).toBe(false)
+  })
+
   it('closes settings when a workspace is opened', () => {
-    expect(openWorkspace({ ...base, settingsOpen: true, workspace: 'reports' }, 'multica')).toEqual({
+    expect(openWorkspace({ ...base, settingsOpen: true, workspace: 'reports', openedWorkspaces: ['reports'] }, 'multica')).toEqual({
       projectId: 'repo-a',
       workspace: 'multica',
+      openedWorkspaces: ['reports', 'multica'],
       settingsOpen: false
     })
   })
 
   it('closes the workspace when its toolbar button is pressed again', () => {
     const open = openWorkspace(base, 'tasks')
-    expect(toggleWorkspace(open, 'tasks')).toEqual(base)
+    expect(toggleWorkspace(open, 'tasks')).toEqual({ ...base, openedWorkspaces: ['tasks'] })
   })
 
   it('switches the workspace when another toolbar button is pressed', () => {
@@ -50,14 +82,24 @@ describe('workspace navigation', () => {
   })
 
   it('reveals the workspace instead of closing it while settings covers the stage', () => {
-    const covered = { projectId: 'repo-a', workspace: 'tasks' as const, settingsOpen: true }
-    expect(toggleWorkspace(covered, 'tasks')).toEqual({ projectId: 'repo-a', workspace: 'tasks', settingsOpen: false })
+    const covered: WorkspaceNav = { projectId: 'repo-a', workspace: 'tasks', openedWorkspaces: ['tasks'], settingsOpen: true }
+    expect(toggleWorkspace(covered, 'tasks')).toEqual({
+      projectId: 'repo-a',
+      workspace: 'tasks',
+      openedWorkspaces: ['tasks'],
+      settingsOpen: false
+    })
     expect(toggleWorkspace(covered, 'knowledge').workspace).toBe('knowledge')
   })
 
   it('focuses a project and leaves the workspace open', () => {
     const open = openWorkspace(base, 'tasks')
-    expect(focusProject(open, 'repo-b')).toEqual({ projectId: 'repo-b', workspace: 'tasks', settingsOpen: false })
+    expect(focusProject(open, 'repo-b')).toEqual({
+      projectId: 'repo-b',
+      workspace: 'tasks',
+      openedWorkspaces: ['tasks'],
+      settingsOpen: false
+    })
   })
 
   it('closes settings when focusing a project', () => {
@@ -71,11 +113,16 @@ describe('workspace navigation', () => {
 
   it('keeps the workspace when a different project is clicked', () => {
     const open = openWorkspace(base, 'multica')
-    expect(clickProject(open, 'repo-b')).toEqual({ projectId: 'repo-b', workspace: 'multica', settingsOpen: false })
+    expect(clickProject(open, 'repo-b')).toEqual({
+      projectId: 'repo-b',
+      workspace: 'multica',
+      openedWorkspaces: ['multica'],
+      settingsOpen: false
+    })
   })
 
   it('closes settings and keeps the workspace when the selected project is clicked', () => {
-    const covered = { projectId: 'repo-a', workspace: 'tasks' as const, settingsOpen: true }
+    const covered: WorkspaceNav = { projectId: 'repo-a', workspace: 'tasks', openedWorkspaces: ['tasks'], settingsOpen: true }
     expect(clickProject(covered, 'repo-a')).toEqual({ ...covered, settingsOpen: false })
   })
 
@@ -83,14 +130,24 @@ describe('workspace navigation', () => {
     expect(clickProject(base, 'repo-a')).toEqual(base)
   })
 
-  it('clears both sides from overview', () => {
-    const busy = { projectId: 'repo-a', workspace: 'reports' as const, settingsOpen: true }
-    expect(showOverview(busy)).toEqual({ projectId: null, workspace: null, settingsOpen: false })
+  it('clears project and visible workspace from overview while keeping opened tabs warm', () => {
+    const busy: WorkspaceNav = { projectId: 'repo-a', workspace: 'reports', openedWorkspaces: ['tasks', 'reports'], settingsOpen: true }
+    expect(showOverview(busy)).toEqual({
+      projectId: null,
+      workspace: null,
+      openedWorkspaces: ['tasks', 'reports'],
+      settingsOpen: false
+    })
   })
 
   it('drops only the project when the current repo is removed', () => {
     const open = openWorkspace(base, 'tasks')
-    expect(clearProject(open)).toEqual({ projectId: null, workspace: 'tasks', settingsOpen: false })
+    expect(clearProject(open)).toEqual({
+      projectId: null,
+      workspace: 'tasks',
+      openedWorkspaces: ['tasks'],
+      settingsOpen: false
+    })
   })
 
   it('covers and uncovers settings without touching the stage', () => {
@@ -103,7 +160,7 @@ describe('workspace navigation', () => {
 
   it('closes the workspace on escape only when it is the visible layer', () => {
     const open = openWorkspace(base, 'tasks')
-    expect(escapeWorkspace(open)).toEqual(base)
+    expect(escapeWorkspace(open)).toEqual({ ...base, openedWorkspaces: ['tasks'] })
     expect(escapeWorkspace({ ...open, settingsOpen: true })).toEqual({ ...open, settingsOpen: true })
     expect(escapeWorkspace(base)).toEqual(base)
   })
@@ -111,7 +168,8 @@ describe('workspace navigation', () => {
   it('describes the visible page and still knows the project', () => {
     expect(assistantView(base)).toBe('project')
     expect(assistantView(openWorkspace(base, 'tasks'))).toBe('tasks')
-    expect(assistantView({ projectId: null, workspace: null, settingsOpen: false })).toBe('overview')
+    expect(assistantView(openWorkspace(base, 'apifox'))).toBe('apifox')
+    expect(assistantView({ projectId: null, workspace: null, openedWorkspaces: [], settingsOpen: false })).toBe('overview')
     expect(assistantView({ ...base, settingsOpen: true })).toBe('settings')
   })
 
@@ -122,10 +180,14 @@ describe('workspace navigation', () => {
     expect(toolbarActive(open, 'multica')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'tasks')).toBe(false)
     expect(toolbarActive({ ...open, settingsOpen: true }, 'settings')).toBe(true)
-    expect(toolbarActive({ ...open, multicaOpen: true }, 'multica')).toBe(true)
-    expect(toolbarActive({ ...open, multicaOpen: true }, 'tasks')).toBe(false)
-    expect(toolbarActive({ projectId: null, workspace: null, settingsOpen: false }, 'overview')).toBe(true)
-    expect(toolbarActive({ projectId: null, workspace: 'tasks', settingsOpen: false }, 'overview')).toBe(false)
+    const multica = openWorkspace(open, 'multica')
+    expect(toolbarActive(multica, 'multica')).toBe(true)
+    expect(toolbarActive(multica, 'tasks')).toBe(false)
+    const apifox = openWorkspace(multica, 'apifox')
+    expect(toolbarActive(apifox, 'apifox')).toBe(true)
+    expect(toolbarActive(apifox, 'multica')).toBe(false)
+    expect(toolbarActive({ projectId: null, workspace: null, openedWorkspaces: [], settingsOpen: false }, 'overview')).toBe(true)
+    expect(toolbarActive({ projectId: null, workspace: 'tasks', openedWorkspaces: ['tasks'], settingsOpen: false }, 'overview')).toBe(false)
   })
 })
 
@@ -152,6 +214,9 @@ describe('workspace layout', () => {
   })
 
   it('closes a workspace without changing the project', () => {
-    expect(closeWorkspace(openWorkspace(base, 'knowledge'))).toEqual(base)
+    expect(closeWorkspace(openWorkspace(base, 'knowledge'))).toEqual({
+      ...base,
+      openedWorkspaces: ['knowledge']
+    })
   })
 })
