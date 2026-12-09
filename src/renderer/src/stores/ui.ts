@@ -5,10 +5,12 @@ import { multicaIssueKeyFromUrl } from '../../../shared/multicaWeb'
 import {
   clearProject,
   clickProject,
+  closeMulticaWorkspace,
   closeSettings,
   closeWorkspace,
   escapeWorkspace,
   focusProject,
+  multicaEntryBack,
   openSettings,
   openWorkspace,
   showOverview,
@@ -37,6 +39,8 @@ interface UiState {
   taskKey: string | null
   /** 内嵌 Multica 当前打开的任务编号，例如 JINB-1 */
   issueId: string | null
+  /** 打开 Multica 之前的工作区。关闭或 Esc 时回到那里；null 表示当时没有别的工作区 */
+  returnWorkspace: WorkspaceId | null
   /** 用户收起了这条任务的审查栏，同一条任务不再自动展开 */
   dismissedIssueId: string | null
   /** 内嵌 Multica 当前要打开的地址。空则用设置里的网页地址 */
@@ -139,6 +143,10 @@ function navOf(state: WorkspaceNav): WorkspaceNav {
   }
 }
 
+function landed(state: { workspace: WorkspaceId | null; returnWorkspace: WorkspaceId | null }, next: WorkspaceNav) {
+  return { ...next, returnWorkspace: multicaEntryBack(state.workspace, state.returnWorkspace, next.workspace) }
+}
+
 export const useUi = create<UiState>((set) => ({
   projectId: null,
   workspace: null,
@@ -156,20 +164,28 @@ export const useUi = create<UiState>((set) => ({
   logTab: null,
   taskKey: null,
   issueId: null,
+  returnWorkspace: null,
   dismissedIssueId: null,
   multicaUrl: null,
   multicaNav: 0,
-  openWorkspace: (id) => set((state) => openWorkspace(navOf(state), id)),
-  toggleWorkspace: (id) => set((state) => toggleWorkspace(navOf(state), id)),
-  closeWorkspace: () => set((state) => closeWorkspace(navOf(state))),
+  openWorkspace: (id) => set((state) => landed(state, openWorkspace(navOf(state), id))),
+  toggleWorkspace: (id) =>
+    set((state) => {
+      if (!state.settingsOpen && state.workspace === 'multica' && id === 'multica') {
+        return landed(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))
+      }
+      return landed(state, toggleWorkspace(navOf(state), id))
+    }),
+  closeWorkspace: () =>
+    set((state) => landed(state, state.workspace === 'multica' ? closeMulticaWorkspace(navOf(state), state.returnWorkspace) : closeWorkspace(navOf(state)))),
   focusProject: (id) => set((state) => focusProject(navOf(state), id)),
   clickProject: (id) => set((state) => clickProject(navOf(state), id)),
-  showOverview: () => set((state) => showOverview(navOf(state))),
+  showOverview: () => set((state) => landed(state, showOverview(navOf(state)))),
   clearProject: () => set((state) => clearProject(navOf(state))),
   openSettings: () => set((state) => openSettings(navOf(state))),
   closeSettings: () => set((state) => closeSettings(navOf(state))),
   toggleSettings: () => set((state) => toggleSettings(navOf(state))),
-  escapeWorkspace: () => set((state) => escapeWorkspace(navOf(state))),
+  escapeWorkspace: () => set((state) => landed(state, escapeWorkspace(navOf(state), state.returnWorkspace))),
   setSearch: (search) => set({ search }),
   setLogOpen: (logOpen) =>
     set((state) => ({
@@ -200,10 +216,10 @@ export const useUi = create<UiState>((set) => ({
     })),
   dismissIssuePanel: () => set((state) => ({ dismissedIssueId: state.issueId })),
   showIssuePanel: () => set({ dismissedIssueId: null }),
-  closeMultica: () => set((state) => closeWorkspace(navOf(state))),
+  closeMultica: () => set((state) => landed(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))),
   openIssue: (identifier, url) =>
     set((state) => ({
-      ...openWorkspace(navOf(state), 'multica'),
+      ...landed(state, openWorkspace(navOf(state), 'multica')),
       issueId: identifier,
       dismissedIssueId: null,
       ...(url ? { multicaUrl: url } : {}),
@@ -213,14 +229,14 @@ export const useUi = create<UiState>((set) => ({
     set((state) => {
       const issueId = url ? multicaIssueKeyFromUrl(url) : state.issueId
       return {
-        ...openWorkspace(navOf(state), 'multica'),
+        ...landed(state, openWorkspace(navOf(state), 'multica')),
         ...(url ? { multicaUrl: url, issueId, multicaNav: state.multicaNav + 1 } : {}),
         dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null
       }
     }),
   openApifox: (url) =>
     set((state) => ({
-      ...openWorkspace(navOf(state), 'apifox'),
+      ...landed(state, openWorkspace(navOf(state), 'apifox')),
       ...(url ? { apifoxUrl: url, apifoxNav: state.apifoxNav + 1 } : {})
     })),
   closeApifox: () => set((state) => closeWorkspace(navOf(state))),

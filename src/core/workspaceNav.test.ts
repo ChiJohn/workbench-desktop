@@ -4,12 +4,14 @@ import {
   clampWorkspaceSplit,
   clearProject,
   clickProject,
+  closeMulticaWorkspace,
   closeSettings,
   closeWorkspace,
   escapeWorkspace,
   focusProject,
   isWorkspaceOpened,
   loadWorkspaceSplit,
+  multicaEntryBack,
   openSettings,
   openWorkspace,
   showOverview,
@@ -163,6 +165,33 @@ describe('workspace navigation', () => {
     expect(escapeWorkspace(open)).toEqual({ ...base, openedWorkspaces: ['tasks'] })
     expect(escapeWorkspace({ ...open, settingsOpen: true })).toEqual({ ...open, settingsOpen: true })
     expect(escapeWorkspace(base)).toEqual(base)
+  })
+
+  it('returns to the workspace multica was opened from', () => {
+    const tasks = openWorkspace(base, 'tasks')
+    const fromTasks = openWorkspace(tasks, 'multica')
+    expect(closeMulticaWorkspace(fromTasks, 'tasks').workspace).toBe('tasks')
+    expect(escapeWorkspace(fromTasks, 'tasks').workspace).toBe('tasks')
+
+    const reports = openWorkspace(base, 'reports')
+    const fromReports = openWorkspace(reports, 'multica')
+    expect(closeMulticaWorkspace(fromReports, 'reports').workspace).toBe('reports')
+    expect(escapeWorkspace(fromReports, 'reports').workspace).toBe('reports')
+  })
+
+  it('remembers the page multica covered and keeps it while staying on multica', () => {
+    expect(multicaEntryBack('tasks', null, 'multica')).toBe('tasks')
+    expect(multicaEntryBack('reports', null, 'multica')).toBe('reports')
+    expect(multicaEntryBack(null, null, 'multica')).toBeNull()
+    expect(multicaEntryBack('multica', 'reports', 'multica')).toBe('reports')
+    expect(multicaEntryBack('multica', 'tasks', 'knowledge')).toBeNull()
+  })
+
+  it('closes multica outright when it was not opened from another workspace', () => {
+    const multica = openWorkspace(base, 'multica')
+    expect(closeMulticaWorkspace(multica, null)).toEqual({ ...base, openedWorkspaces: ['multica'] })
+    expect(escapeWorkspace(multica)).toEqual({ ...base, openedWorkspaces: ['multica'] })
+    expect(escapeWorkspace({ ...multica, settingsOpen: true }, 'tasks')).toEqual({ ...multica, settingsOpen: true })
   })
 
   it('describes the visible page and still knows the project', () => {

@@ -34,6 +34,21 @@ export function closeWorkspace(state: WorkspaceNav): WorkspaceNav {
   return { ...state, workspace: null }
 }
 
+/** 关掉 Multica 时回到打开它之前的工作区；当时没有别的工作区就收起面板。 */
+export function closeMulticaWorkspace(state: WorkspaceNav, back: WorkspaceId | null): WorkspaceNav {
+  if (state.workspace === 'multica' && back && state.openedWorkspaces.includes(back)) {
+    return { ...state, workspace: back }
+  }
+  return closeWorkspace(state)
+}
+
+/** 进入 Multica 时记下当前工作区。已经在 Multica 上则保持原来的来源，离开则清掉。 */
+export function multicaEntryBack(current: WorkspaceId | null, back: WorkspaceId | null, next: WorkspaceId | null): WorkspaceId | null {
+  if (next !== 'multica') return null
+  if (current === 'multica') return back
+  return current
+}
+
 /** Toolbar click. A visible page toggles shut (kept alive). A page hidden under settings is revealed. */
 export function toggleWorkspace(state: WorkspaceNav, id: WorkspaceId): WorkspaceNav {
   if (state.settingsOpen) return openWorkspace(state, id)
@@ -71,8 +86,9 @@ export function toggleSettings(state: WorkspaceNav): WorkspaceNav {
   return state.settingsOpen ? closeSettings(state) : openSettings(state)
 }
 
-export function escapeWorkspace(state: WorkspaceNav): WorkspaceNav {
+export function escapeWorkspace(state: WorkspaceNav, back: WorkspaceId | null = null): WorkspaceNav {
   if (state.settingsOpen || !state.workspace) return state
+  if (state.workspace === 'multica') return closeMulticaWorkspace(state, back)
   return closeWorkspace(state)
 }
 

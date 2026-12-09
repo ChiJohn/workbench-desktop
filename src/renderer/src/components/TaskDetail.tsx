@@ -9,6 +9,7 @@ import { qk, noteLinkedClose, refreshTapdBoard, useCnbStatus, useCnbSummary, use
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
+import { ISSUE_STATUS_LABELS } from './AgentsPage'
 import { DispatchDialog } from './DispatchDialog'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 import { CnbBadge } from './CnbCard'
@@ -96,8 +97,15 @@ function DispatchButton({
   }, [draft, item.key, existing.data, existing.isPending, catalog.data])
 
   if (existing.data) {
+    const status = existing.data.status
+    const statusLabel = ISSUE_STATUS_LABELS[status] ?? status
     return (
-      <button className="btn" onClick={() => openIssue(existing.data!.identifier, existing.data!.url)}>
+      <button
+        className="btn"
+        title={`${existing.data.identifier} · ${statusLabel}`}
+        onClick={() => openIssue(existing.data!.identifier, existing.data!.url)}
+      >
+        <span className={`dot dot-issue status-${status}`} />
         已派单 {existing.data.identifier}
       </button>
     )

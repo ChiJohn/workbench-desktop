@@ -964,6 +964,37 @@ h2 {
   border: 1px solid var(--gray);
 }
 
+/* 派单圆点：灰 = 待规划/待办，蓝 = 进行中，黄 = 审核中，红 = 阻塞，绿 = 已完成 */
+.dot-issue {
+  background: var(--gray);
+}
+
+.dot-issue.status-in_progress {
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(94, 168, 255, 0.55);
+}
+
+.dot-issue.status-in_review {
+  background: var(--yellow);
+  box-shadow: 0 0 6px rgba(207, 159, 82, 0.5);
+}
+
+.dot-issue.status-blocked {
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(224, 116, 109, 0.5);
+}
+
+.dot-issue.status-done {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(88, 180, 126, 0.55);
+}
+
+.dot-issue.status-cancelled {
+  background: transparent;
+  border: 1px solid var(--gray);
+  box-shadow: none;
+}
+
 /* ---------- 表格：头衬底、圆角外框、行呼吸 ---------- */
 
 .table {
