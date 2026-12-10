@@ -272,6 +272,45 @@ describe('MulticaService dispatch', () => {
     expect(touched.every((call) => call.profile === 'local')).toBe(true)
   })
 
+  it('attaches a tapd item to an existing issue and comments the description', async () => {
+    const { s, calls } = service({
+      ...baseRoutes(),
+      'issue list': () => ({ issues: [], has_more: false }),
+      'issue get': () => issue(3, 'in_progress'),
+      'issue metadata set': () => ({}),
+      'issue comment add': () => ({})
+    })
+    const r = await s.dispatch({ tapdKey: 'bug:1', title: '标题', projectId: null, agentId: null, issueId: 'i3' }, '描述内容')
+    expect(r.issue.identifier).toBe('JINB-3')
+    expect(r.issue.tapdKey).toBe('bug:1')
+    expect(r.warning).toBeUndefined()
+    expect(calls.some((call) => call.args[1] === 'create')).toBe(false)
+    expect(calls.find((call) => call.args[1] === 'metadata')?.args).toEqual([
+      'issue',
+      'metadata',
+      'set',
+      'i3',
+      '--key',
+      'tapd_key',
+      '--value',
+      'bug:1',
+      '--type',
+      'string'
+    ])
+    expect(calls.find((call) => call.args[2] === 'add')?.body).toContain('描述内容')
+  })
+
+  it('refuses to attach an issue that already links another tapd item', async () => {
+    const { s } = service({
+      ...baseRoutes(),
+      'issue list': () => ({ issues: [], has_more: false }),
+      'issue get': () => issue(3, 'todo', { metadata: { tapd_key: 'story:9' } })
+    })
+    await expect(s.dispatch({ tapdKey: 'bug:1', title: 't', projectId: null, agentId: null, issueId: 'i3' }, 'd')).rejects.toMatchObject({
+      code: 'MULTICA_ISSUE_LINKED'
+    })
+  })
+
   it('reports a warning when tapd_key cannot be written', async () => {
     const { s } = service({
       ...baseRoutes(),

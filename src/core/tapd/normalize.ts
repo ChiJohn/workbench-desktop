@@ -43,7 +43,18 @@ function decode(text: string): string {
 }
 
 function absolute(src: string): string {
-  return src.startsWith('/') ? `${TAPD_WEB}${src}` : src
+  if (src.startsWith('//')) return `https:${src}`
+  if (src.startsWith('/')) return `${TAPD_WEB}${src}`
+  return src
+}
+
+function imgUrl(tag: string): string | null {
+  const found: string[] = []
+  for (const match of tag.matchAll(/\b(?:data-original|data-src|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+    const value = decode(match[1] || match[2] || match[3] || '').trim()
+    if (value && !value.startsWith('data:')) found.push(value)
+  }
+  return found.find((value) => value.includes('/tfl/') || /\.(?:png|jpe?g|gif|webp|bmp)(?:\?|$)/i.test(value)) ?? found[0] ?? null
 }
 
 /** TAPD 正文是富文本 HTML，这里只保留阅读需要的结构 */
@@ -51,7 +62,10 @@ export function htmlToText(html: string | null | undefined): string {
   if (!html) return ''
   const text = html
     .replace(/\r?\n/g, '')
-    .replace(/<img\b[^>]*\bsrc="([^"]*)"[^>]*>/gi, (_, src: string) => `[图片] ${absolute(decode(src))}`)
+    .replace(/<img\b[^>]*>/gi, (tag) => {
+      const src = imgUrl(tag)
+      return src ? `\n[图片] ${absolute(src)}\n` : ''
+    })
     .replace(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, inner: string) => {
       const url = decode(href)
       const label = decode(inner.replace(/<[^>]+>/g, '')).trim()

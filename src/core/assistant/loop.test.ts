@@ -90,6 +90,25 @@ describe('AssistantLoop', () => {
     expect(turn.messages.at(-1)?.text).toContain('没有「rm」')
   })
 
+  it('continues an imported conversation with the earlier turns', async () => {
+    const first = new AssistantLoop(tools([]))
+    await first.send('第一句', { view: 'overview' }, { mode: 'ask', run: async () => '第一答' })
+    const saved = first.exportSnapshot()
+    const next = new AssistantLoop(tools([]))
+    next.importSnapshot(saved)
+    let prompt = ''
+    const turn = await next.send('第二句', { view: 'overview' }, {
+      mode: 'ask',
+      run: async (value) => {
+        prompt = value
+        return '第二答'
+      }
+    })
+    expect(prompt).toContain('用户：第一句')
+    expect(prompt).toContain('助手：第一答')
+    expect(turn.messages.map((item) => item.text)).toEqual(['第一句', '第一答', '第二句', '第二答'])
+  })
+
   it('refuses a second message while a confirm card is open', async () => {
     const loop = new AssistantLoop(tools([]))
     await loop.send('拉一下', { view: 'overview' }, { mode: 'act', run: async () => 'TOOL gitFetch {"project":"后台"}' })

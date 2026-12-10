@@ -1,8 +1,10 @@
-import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdStatus } from '../../../shared/types'
+import { api, unwrap } from '../api'
 import { clockTime, statusTone } from '../format'
-import { refreshTapdBoard, useSavePrefs } from '../queries'
+import { noteLinkedClose, qk, refreshTapdBoard, useSavePrefs } from '../queries'
+import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { FilterSelect } from './FilterSelect'
 import { TaskDetail } from './TaskDetail'
@@ -61,6 +63,82 @@ interface Props {
   compact?: boolean
 }
 
+function BatchStatusDialog({ keys, onClose, onDone }: { keys: string[]; onClose(): void; onDone(failed: string[]): void }) {
+  const qc = useQueryClient()
+  const taskKey = useUi((s) => s.taskKey)
+  const setTaskKey = useUi((s) => s.setTaskKey)
+  const options = useQuery({
+    queryKey: ['tapdTransitionOptions', keys],
+    queryFn: () => unwrap(api.tapd.transitionOptions(keys))
+  })
+  const [label, setLabel] = useState<string | null>(null)
+  const [remark, setRemark] = useState('')
+  const [busy, setBusy] = useState(false)
+  const choice = options.data?.find((item) => item.label === label)
+
+  const submit = async () => {
+    if (!label) return
+    setBusy(true)
+    try {
+      const result = await unwrap(api.tapd.transitionBatch(keys, label, remark))
+      for (const item of result.succeeded) {
+        if (item.result.commentError) toast.failure('备注没有写上', item.result.commentError.message)
+        await noteLinkedClose(qc, item.result)
+      }
+      if (result.failed.length === 0) toast.success(`已把 ${result.succeeded.length} 张改为「${result.label}」`)
+      else toast.failure(`成功 ${result.succeeded.length} 张，失败 ${result.failed.length} 张`, result.failed.map((item) => item.message).join('\n'))
+      await refreshTapdBoard(qc, false)
+      const next = qc.getQueryData<TapdBoard>(qk.tapdBoard)
+      if (taskKey && next && !next.items.some((item) => item.key === taskKey)) setTaskKey(null)
+      else if (taskKey && result.succeeded.some((item) => item.key === taskKey)) await qc.invalidateQueries({ queryKey: qk.tapdDetail(taskKey) })
+      onDone(result.failed.map((item) => item.key))
+    } catch (error) {
+      toast.error(error, '批量改状态失败')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-mask" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      <div className="modal form" onKeyDown={(event) => event.key === 'Escape' && !busy && onClose()}>
+        <h2>批量改状态</h2>
+        <p className="hint">已选 {keys.length} 张。只列出至少一张单现在能去的状态，到不了的会跳过。</p>
+        {options.isPending && <p className="hint">正在读取可流转的状态…</p>}
+        {options.isError && <p className="error-text">{options.error.message}</p>}
+        {options.data && options.data.length === 0 && <p className="hint">这些单现在都不能在工作台里改状态。</p>}
+        <div className="button-row wrap">
+          {options.data?.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className={`btn btn-small${label === item.label ? ' btn-primary' : ''}`}
+              disabled={busy}
+              onClick={() => setLabel(item.label)}
+            >
+              {item.label} {item.targets.length}/{keys.length}
+            </button>
+          ))}
+        </div>
+        {choice && choice.targets.length < keys.length && (
+          <p className="hint">有 {keys.length - choice.targets.length} 张不能改成「{choice.label}」，确认后会跳过。</p>
+        )}
+        <label>
+          备注
+          <textarea rows={3} value={remark} disabled={busy} placeholder="可选，会写到每张改成功的单上" onChange={(event) => setRemark(event.target.value)} />
+        </label>
+        <div className="button-row">
+          <button className="btn btn-primary" disabled={busy || !choice} onClick={() => void submit()}>
+            {busy ? '提交中…' : '确认修改'}
+          </button>
+          <button className="btn btn-ghost" disabled={busy} onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function TasksPage({ status, board, projects, prefs, compact = false }: Props) {
   const qc = useQueryClient()
   const savePrefs = useSavePrefs()
@@ -73,6 +151,8 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [refreshing, setRefreshing] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchOpen, setBatchOpen] = useState(false)
 
   const items = board.data?.items ?? []
   const statusLabels = useMemo(() => [...new Set(items.map((i) => i.statusLabel))].sort(), [items])
@@ -87,6 +167,26 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
     )
   }, [items, workspace, kinds, statusLabel, search])
   const groups = useMemo(() => groupItems(filtered), [filtered])
+  const visibleKeys = filtered.map((item) => item.key)
+  const allVisible = visibleKeys.length > 0 && visibleKeys.every((key) => selected.has(key))
+  const toggleKey = (key: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const toggleVisible = () => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      for (const key of visibleKeys) {
+        if (allVisible) next.delete(key)
+        else next.add(key)
+      }
+      return next
+    })
+  }
 
   if (!status) return <div className="page hint">读取 TAPD 配置…</div>
   if (!status.hasToken) {
@@ -158,7 +258,21 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
           ))}
         </select>
         <input className="task-search" placeholder="搜索标题 / 单号" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <label className="task-check" title="全选当前列表">
+          <input type="checkbox" checked={allVisible} disabled={visibleKeys.length === 0} onChange={toggleVisible} />
+        </label>
       </div>
+      {selected.size > 0 && (
+        <div className="task-batch">
+          <span>已选 {selected.size}</span>
+          <button className="btn btn-small btn-primary" type="button" onClick={() => setBatchOpen(true)}>
+            改状态
+          </button>
+          <button className="btn btn-small btn-ghost" type="button" onClick={() => setSelected(new Set())}>
+            取消选择
+          </button>
+        </div>
+      )}
 
       {board.data?.errors.map((e) => (
         <div key={e.workspaceId} className="error-text">
@@ -210,6 +324,9 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
                       className={`task-row${item.key === taskKey ? ' selected' : ''}`}
                       onClick={() => setTaskKey(item.key)}
                     >
+                      <label className="task-check" onClick={(event) => event.stopPropagation()}>
+                        <input type="checkbox" checked={selected.has(item.key)} onChange={() => toggleKey(item.key)} />
+                      </label>
                       <span className={`kind-badge ${item.kind}`}>{KIND_LABELS[item.kind]}</span>
                       <span className="task-title" title={item.title}>
                         {item.title}
@@ -232,6 +349,16 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
           />
         )}
       </div>
+      {batchOpen && (
+        <BatchStatusDialog
+          keys={[...selected]}
+          onClose={() => setBatchOpen(false)}
+          onDone={(failed) => {
+            setSelected(new Set(failed))
+            setBatchOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }

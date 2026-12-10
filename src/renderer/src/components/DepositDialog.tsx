@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Project } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { useUi } from '../stores/ui'
@@ -14,10 +14,14 @@ export function DepositDialog({ projects }: { projects: Project[] }) {
   const [task, setTask] = useState<string | undefined>()
   const [existing, setExisting] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const hiddenRef = useRef(false)
 
   useEffect(() => {
     if (!offer) return
     let gone = false
+    hiddenRef.current = false
+    setHidden(false)
     setTitle(offer.title)
     setProject(offer.project)
     setBody('')
@@ -27,17 +31,27 @@ export function DepositDialog({ projects }: { projects: Project[] }) {
     unwrap(api.knowledge.draft({ task: offer.task, title: offer.title, project: offer.project }))
       .then((draft) => {
         if (gone) return
+        const reopen = hiddenRef.current
+        hiddenRef.current = false
+        setHidden(false)
         if (draft.existing) {
           setExisting(draft.existing)
+          if (reopen) toast.success('这条任务已经沉淀过')
           return
         }
         setTitle(draft.title)
         setBody(draft.body)
         setProject(draft.project || offer.project)
         setTask(draft.task)
+        if (reopen) toast.success('笔记已整理好')
       })
       .catch((e) => {
-        if (!gone) toast.error(e, '整理失败')
+        if (gone) return
+        toast.error(e, '整理失败')
+        if (hiddenRef.current) {
+          hiddenRef.current = false
+          clear()
+        }
       })
       .finally(() => {
         if (!gone) setBusy(false)
@@ -52,7 +66,13 @@ export function DepositDialog({ projects }: { projects: Project[] }) {
     clear()
   }
 
-  if (!offer) return null
+  const runInBackground = () => {
+    hiddenRef.current = true
+    setHidden(true)
+    toast.success('笔记改为后台整理，完成后会再打开')
+  }
+
+  if (!offer || hidden) return null
 
   const save = async () => {
     setBusy(true)
@@ -99,6 +119,11 @@ export function DepositDialog({ projects }: { projects: Project[] }) {
           {!existing && (
             <button className="btn btn-primary" disabled={busy || !title.trim() || !body.trim()} onClick={() => void save()}>
               {busy ? '整理中…' : '保存'}
+            </button>
+          )}
+          {busy && !existing && (
+            <button className="btn" type="button" onClick={runInBackground}>
+              后台运行
             </button>
           )}
           <button

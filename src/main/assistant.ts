@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { AssistantLoop } from '../core/assistant/loop'
+import { AssistantLoop, type AssistantSnapshot } from '../core/assistant/loop'
 import { clientActionFor, formatContext, summarize, type ReadTool, type WriteTool } from '../core/assistant/protocol'
+import { AssistantThreadStore, conversationTitle, type StoredThread } from '../core/assistant/threads'
 import { ReportWriterRunner, resolveWriter } from '../core/report/writer'
 import { readScripts } from '../core/runner/packageScripts'
 import { killTree } from '../core/runner/killTree'
 import { AppError } from '../core/result'
 import { resolveRepoPath } from '../core/git/worktrees'
-import { PROJECT_TYPE_LABELS, type AssistantContext, type AssistantTurn, type OpenerKind, type Project } from '../shared/types'
+import { PROJECT_TYPE_LABELS, type AssistantContext, type AssistantMessage, type AssistantSession, type OpenerKind, type Project } from '../shared/types'
 import type { KnowledgeController } from './knowledge'
 import type { Services } from './services'
 
@@ -32,6 +34,12 @@ function matchProject(projects: Project[], query: string): Project | { error: st
 }
 
 const asText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const CANCELLED: AssistantMessage = { role: 'assistant', text: '已取消这次操作。' }
+
+function dropPending(thread: StoredThread): AssistantSnapshot {
+  if (!thread.pending) return { hist: thread.hist, messages: thread.messages, pending: null }
+  return { hist: [...thread.hist, CANCELLED], messages: [...thread.messages, CANCELLED], pending: null }
+}
 
 export class AssistantController {
   private readonly runner = new ReportWriterRunner({
@@ -41,19 +49,63 @@ export class AssistantController {
   })
   private readonly loop: AssistantLoop
 
+  private activeId: string | null = null
+
   constructor(
     private readonly services: Services,
     private readonly knowledge: KnowledgeController,
-    private readonly onProgress: (text: string) => void
+    private readonly onProgress: (text: string) => void,
+    private readonly threads: AssistantThreadStore,
+    private readonly ids: () => string = randomUUID
   ) {
     this.loop = new AssistantLoop({
       read: (name, args, context) => this.read(name, args, context),
       previewWrite: (name, args) => this.preview(name, args),
       executeWrite: (name, args) => this.execute(name, args)
     })
+    const active = threads.activeId ? threads.get(threads.activeId) : null
+    if (!active) return
+    this.activeId = active.id
+    this.loop.importSnapshot(dropPending(active))
+    if (active.pending) this.persist()
   }
 
-  send(text: string, context: AssistantContext): Promise<AssistantTurn> {
+  session(): AssistantSession {
+    return this.view(this.loop.currentTurn())
+  }
+
+  openThread(id: string | null): AssistantSession {
+    if (this.loop.running) throw new AppError('ASSISTANT_BUSY', '已有对话在进行')
+    if (id === this.activeId) return this.session()
+    if (!id) {
+      this.persist()
+      this.loop.importSnapshot({ hist: [], messages: [], pending: null })
+      this.activeId = null
+      this.threads.setActive(null)
+      return this.session()
+    }
+    const thread = this.threads.get(id)
+    if (!thread) throw new AppError('ASSISTANT_THREAD', '找不到这条对话')
+    this.persist()
+    const snap = this.loop.hasRunner ? { hist: thread.hist, messages: thread.messages, pending: thread.pending } : dropPending(thread)
+    this.loop.importSnapshot(snap)
+    this.activeId = thread.id
+    if (snap.pending !== thread.pending) this.persist()
+    else this.threads.setActive(thread.id)
+    return this.session()
+  }
+
+  removeThread(id: string): AssistantSession {
+    if (this.loop.running) throw new AppError('ASSISTANT_BUSY', '已有对话在进行')
+    this.threads.remove(id)
+    if (this.activeId === id) {
+      this.loop.importSnapshot({ hist: [], messages: [], pending: null })
+      this.activeId = null
+    }
+    return this.session()
+  }
+
+  send(text: string, context: AssistantContext): Promise<AssistantSession> {
     const prefs = this.services.prefs.get()
     const report = prefs.report ?? {}
     return this.loop.send(text, context, {
@@ -72,16 +124,48 @@ export class AssistantController {
         )
         return this.runner.run(cmd, prompt, prefs.vaultPath, this.onProgress)
       }
+    }).then((turn) => {
+      this.persist()
+      return this.view(turn)
     })
   }
 
-  confirm(): Promise<AssistantTurn> {
-    return this.loop.confirm()
+  confirm(): Promise<AssistantSession> {
+    return this.loop.confirm().then((turn) => {
+      this.persist()
+      return this.view(turn)
+    })
   }
 
-  cancel(): AssistantTurn {
+  cancel(): AssistantSession {
     this.runner.cancel()
-    return this.loop.cancel()
+    const turn = this.loop.cancel()
+    if (!this.loop.running) this.persist()
+    return this.view(turn)
+  }
+
+  private persist(): void {
+    const snap = this.loop.exportSnapshot()
+    if (!snap.messages.length) {
+      if (this.activeId) this.threads.remove(this.activeId)
+      else this.threads.setActive(null)
+      this.activeId = null
+      return
+    }
+    const id = this.activeId ?? this.ids()
+    this.activeId = id
+    this.threads.save({
+      id,
+      title: conversationTitle(snap.messages),
+      updatedAt: Date.now(),
+      hist: snap.hist,
+      messages: snap.messages,
+      pending: snap.pending
+    })
+  }
+
+  private view(turn: { messages: AssistantSession['messages']; pending: AssistantSession['pending']; clientAction: AssistantSession['clientAction'] }): AssistantSession {
+    return { ...turn, activeId: this.activeId, threads: this.threads.summaries() }
   }
 
   private async projects(): Promise<Project[]> {

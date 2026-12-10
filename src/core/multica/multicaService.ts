@@ -247,6 +247,7 @@ export class MulticaService {
   async dispatch(req: MulticaDispatchRequest, description: string): Promise<MulticaDispatchResult> {
     const existing = await this.findByTapd(req.tapdKey)
     if (existing) throw new AppError('MULTICA_ALREADY_DISPATCHED', `已经派过单：${existing.identifier}`)
+    if (req.issueId) return this.attachToIssue(req.issueId, req.tapdKey, description)
     const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
     const raw = await this.cli.withTempFile(description, (name, cwd) =>
       this.cli.json<RawIssue>(
@@ -270,6 +271,31 @@ export class MulticaService {
     } catch {
       return { issue, warning: `已创建 ${raw.identifier}，但未写入 TAPD 关联，之后无法按 TAPD 单号去重` }
     }
+  }
+
+  /** 把 TAPD 挂到已有任务：写入 tapd_key，并把派单正文评论上去。不改指派和项目。 */
+  private async attachToIssue(issueId: string, tapdKey: string, description: string): Promise<MulticaDispatchResult> {
+    const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
+    const raw = await this.cli.json<RawIssue>(['issue', 'get', issueId], opts)
+    const linked = raw.metadata?.tapd_key
+    if (typeof linked === 'string' && linked) {
+      if (linked !== tapdKey) throw new AppError('MULTICA_ISSUE_LINKED', `${raw.identifier} 已经关联了另一张 TAPD 单`)
+      throw new AppError('MULTICA_ALREADY_DISPATCHED', `已经派过单：${raw.identifier}`)
+    }
+    const issue = this.localIssue({ ...raw, metadata: { ...raw.metadata, tapd_key: tapdKey } }, ctx)
+    let warning: string | undefined
+    try {
+      await this.cli.json(['issue', 'metadata', 'set', raw.id, '--key', 'tapd_key', '--value', tapdKey, '--type', 'string'], opts)
+    } catch {
+      warning = `已写到 ${raw.identifier} 的评论，但未写入 TAPD 关联，之后无法按 TAPD 单号找到这张单`
+    }
+    try {
+      await this.comment(issueId, description, DEFAULT_MULTICA_WEB_URL)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new AppError('MULTICA_COMMENT_FAILED', `${raw.identifier} 已关联这张 TAPD，评论没有写上：${message}`)
+    }
+    return { issue, warning }
   }
 
   /** 本机 Docker 上的工作区、项目和智能体。待办派单固定走这里，不跟当前打开的云端页面。 */

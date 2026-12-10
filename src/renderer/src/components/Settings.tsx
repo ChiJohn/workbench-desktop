@@ -285,6 +285,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
         commandHotkey: form.commandHotkey?.trim() ?? '',
         vaultSearchHotkey: form.vaultSearchHotkey?.trim() ?? '',
         todoHotkey: form.todoHotkey?.trim() ?? '',
+        assistantHotkey: form.assistantHotkey?.trim() ?? '',
         terminal: form.terminal,
         autoLaunch: Boolean(form.autoLaunch),
         wechatDevtoolsCli: form.wechatDevtoolsCli?.trim() || undefined,
@@ -395,6 +396,16 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
             onChange={(e) => set('todoHotkey', e.target.value)}
           />
           <small>全局快捷键，唤起窗口并打开待办输入框。默认 Ctrl+Alt+T，留空则关闭</small>
+        </label>
+        <label>
+          <span>唤起助手</span>
+          <input
+            className="mono"
+            value={form.assistantHotkey ?? 'CommandOrControl+Alt+A'}
+            placeholder="CommandOrControl+Alt+A"
+            onChange={(e) => set('assistantHotkey', e.target.value)}
+          />
+          <small>全局快捷键，唤起窗口并打开 AI 助手输入框。默认 Ctrl+Alt+A，留空则关闭</small>
         </label>
         <label>
           <span>终端</span>

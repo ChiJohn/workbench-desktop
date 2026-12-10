@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
 import { join } from 'node:path'
-import { DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
+import { DEFAULT_ASSISTANT_HOTKEY, DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
 import { Events } from '../shared/ipc'
 import { isCompanyApifoxUrl } from '../shared/apifoxWeb'
 import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
@@ -156,6 +156,10 @@ function bootstrap(): void {
     showWindow()
     send(Events.todoCompose)
   })
+  hotkey.setHandler('assistant', () => {
+    showWindow()
+    send(Events.assistantOpen)
+  })
 
   const tray = createTray({
     showWindow,
@@ -220,7 +224,8 @@ function bootstrap(): void {
   for (const [id, accelerator, label] of [
     ['window', saved.hotkey, '唤起窗口'],
     ['vaultSearch', saved.vaultSearchHotkey ?? 'CommandOrControl+Shift+K', 'Vault 搜索'],
-    ['todo', saved.todoHotkey ?? DEFAULT_TODO_HOTKEY, '新建待办']
+    ['todo', saved.todoHotkey ?? DEFAULT_TODO_HOTKEY, '新建待办'],
+    ['assistant', saved.assistantHotkey ?? DEFAULT_ASSISTANT_HOTKEY, '唤起助手']
   ] as const) {
     try {
       hotkey.apply(id, accelerator)

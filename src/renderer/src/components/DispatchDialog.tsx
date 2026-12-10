@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { DEFAULT_MULTICA_WEB_URL } from '../../../shared/multicaWeb'
 import type { MulticaLocalCatalog, Prefs, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshMultica, useOpenMulticaIssue } from '../queries'
+import { qk, refreshMultica, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
 import { toast } from '../stores/toast'
 import { FilterSelect } from './FilterSelect'
 
@@ -32,6 +33,9 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
   const [busy, setBusy] = useState(false)
   const [skipDesigns, setSkipDesigns] = useState<string[]>([])
   const [skipApis, setSkipApis] = useState<string[]>([])
+  const [issueId, setIssueId] = useState('')
+  const issues = useMulticaWebIssues(DEFAULT_MULTICA_WEB_URL)
+  const existing = (issues.data ?? []).filter((issue) => issue.status !== 'done' && issue.status !== 'cancelled' && !issue.tapdKey)
   const align = useQuery({ queryKey: qk.align(item.key), queryFn: () => unwrap(api.align.list(item.key)) })
   const designs = align.data?.designs ?? []
   const apis = align.data?.apis ?? []
@@ -50,8 +54,9 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
           tapdKey: item.key,
           title: title.trim(),
           description,
-          projectId: projectId || null,
-          agentId: agentId || null,
+          projectId: issueId ? null : projectId || null,
+          agentId: issueId ? null : agentId || null,
+          issueId: issueId || null,
           align: { skipDesigns, skipApis }
         })
       )
@@ -73,42 +78,65 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
       <div className="modal form" onKeyDown={(e) => e.key === 'Escape' && !busy && onClose()}>
         <h2>派给智能体</h2>
         <label>
-          <span>标题</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <span>挂到已有任务</span>
+          <FilterSelect
+            value={issueId}
+            emptyLabel="新建一张任务"
+            options={existing.map((issue) => ({
+              value: issue.id,
+              label: `${issue.identifier} ${issue.title}`,
+              keywords: `${issue.identifier} ${issue.title} ${issue.projectTitle ?? ''}`
+            }))}
+            onChange={setIssueId}
+          />
+          <small className="hint">留空会新建。已经关联过 TAPD 的任务不会出现在这里。</small>
+          {issues.isPending && <small className="hint">正在读取本机任务…</small>}
+          {issues.isError && <small className="warn-text">本机任务没读到，这次只能新建：{issues.error.message}</small>}
         </label>
+        {!issueId && (
+          <label>
+            <span>标题</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+        )}
         <label>
           <span>描述</span>
           <textarea
             rows={5}
             value={description}
-            placeholder="补充任务描述、复现步骤或具体修改要求（默认预填 TAPD 正文）…"
+            placeholder={issueId ? '这段内容会作为评论写到选中的任务上' : '补充任务描述、复现步骤或具体修改要求（默认预填 TAPD 正文）…'}
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
-        <label>
-          <span>本机项目（{catalog.workspace.name}）</span>
-          <FilterSelect
-            value={projectId}
-            emptyLabel="不归属项目"
-            options={projects.map((p) => ({ value: p.id, label: p.title }))}
-            onChange={setProjectId}
-          />
-          {!projectId && <small className="warn-text">不归属项目时，智能体拿不到项目上下文（仓库目录等）</small>}
-        </label>
-        <label>
-          <span>智能体</span>
-          <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">暂不指派（只建单）</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className={agentId ? 'warn-text' : 'hint'}>
-          {agentId ? '指派后智能体会在本机开始修改仓库代码。' : '不指派不会触发运行，之后可以在 multica 里指派。'}
-        </p>
+        {!issueId && (
+          <>
+            <label>
+              <span>本机项目（{catalog.workspace.name}）</span>
+              <FilterSelect
+                value={projectId}
+                emptyLabel="不归属项目"
+                options={projects.map((p) => ({ value: p.id, label: p.title }))}
+                onChange={setProjectId}
+              />
+              {!projectId && <small className="warn-text">不归属项目时，智能体拿不到项目上下文（仓库目录等）</small>}
+            </label>
+            <label>
+              <span>智能体</span>
+              <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+                <option value="">暂不指派（只建单）</option>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className={agentId ? 'warn-text' : 'hint'}>
+              {agentId ? '指派后智能体会在本机开始修改仓库代码。' : '不指派不会触发运行，之后可以在 multica 里指派。'}
+            </p>
+          </>
+        )}
+        {issueId && <p className="hint">不会改这张单的项目和指派，只补上 TAPD 关联和评论。</p>}
         {align.isPending && <p className="hint">正在读取设计稿和接口…</p>}
         {align.isError && <p className="error-text">设计与接口没读到：{align.error.message}</p>}
         {(designs.length > 0 || apis.length > 0) && (
@@ -140,8 +168,8 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
           </details>
         )}
         <div className="button-row">
-          <button autoFocus className="btn btn-primary" disabled={busy || !title.trim() || align.isPending} onClick={submit}>
-            {busy ? '派单中…' : '确认派单'}
+          <button autoFocus className="btn btn-primary" disabled={busy || align.isPending || (!issueId && !title.trim())} onClick={submit}>
+            {busy ? '派单中…' : issueId ? '挂到这张单' : '确认派单'}
           </button>
           <button className="btn btn-ghost" disabled={busy} onClick={onClose}>
             取消

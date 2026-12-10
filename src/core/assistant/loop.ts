@@ -10,15 +10,21 @@ export interface AssistantToolFns {
   executeWrite(name: WriteTool, args: Record<string, string>): Promise<{ text: string; clientAction?: AssistantClientAction }>
 }
 
-interface HistItem {
+export interface AssistantHistItem {
   role: 'user' | 'assistant' | 'tool'
   text: string
+}
+
+export interface AssistantSnapshot {
+  hist: AssistantHistItem[]
+  messages: AssistantMessage[]
+  pending: AssistantPending | null
 }
 
 const RESULT_LIMIT = 3000
 
 export class AssistantLoop {
-  private hist: HistItem[] = []
+  private hist: AssistantHistItem[] = []
   private visible: AssistantMessage[] = []
   private pending: AssistantPending | null = null
   private context: AssistantContext = { view: 'overview' }
@@ -32,6 +38,32 @@ export class AssistantLoop {
 
   get running(): boolean {
     return this.busy
+  }
+
+  /** 这次进程里已经跑过模型，恢复出来的确认卡还可以继续 */
+  get hasRunner(): boolean {
+    return this.run !== null
+  }
+
+  currentTurn(): AssistantTurn {
+    return this.snapshot()
+  }
+
+  exportSnapshot(): AssistantSnapshot {
+    return {
+      hist: this.hist.map((item) => ({ ...item })),
+      messages: this.visible.map((item) => ({ ...item })),
+      pending: this.pending ? { ...this.pending, args: { ...this.pending.args } } : null
+    }
+  }
+
+  importSnapshot(snap: AssistantSnapshot): void {
+    if (this.busy) throw new AppError('ASSISTANT_BUSY', '已有对话在进行')
+    this.hist = snap.hist.map((item) => ({ ...item }))
+    this.visible = snap.messages.map((item) => ({ ...item }))
+    this.pending = snap.pending ? { ...snap.pending, args: { ...snap.pending.args } } : null
+    this.clientAction = null
+    this.cancelled = false
   }
 
   async send(text: string, context: AssistantContext, opts: { mode: AssistantMode; run(prompt: string): Promise<string> }): Promise<AssistantTurn> {

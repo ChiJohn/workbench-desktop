@@ -173,6 +173,15 @@ describe('TapdService.detail and transition', () => {
     ])
   })
 
+  it('groups batch targets by status label and skips blocked steps', async () => {
+    await service.board()
+    const options = await service.transitionOptions(['story:101', 'bug:111', 'task:121'])
+    expect(options.find((item) => item.label === '研发中')?.targets).toEqual([{ key: 'story:101', to: 'status_6' }])
+    expect(options.find((item) => item.label === '已解决')?.targets).toEqual([{ key: 'bug:111', to: 'resolved' }])
+    expect(options.find((item) => item.label === '已完成')?.targets).toEqual([{ key: 'task:121', to: 'done' }])
+    expect(options.some((item) => item.label === '已上线')).toBe(false)
+  })
+
   it('offers fixed transitions for tasks', async () => {
     await service.board()
     const detail = await service.detail('task:121')

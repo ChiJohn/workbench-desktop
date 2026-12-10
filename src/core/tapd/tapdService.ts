@@ -1,4 +1,4 @@
-import type { TapdBoard, TapdItem, TapdKind, TapdTransition, TapdWorkspace } from '../../shared/types'
+import type { TapdBatchChoice, TapdBoard, TapdItem, TapdKind, TapdTransition, TapdWorkspace } from '../../shared/types'
 import { mapLimit } from '../concurrency'
 import { AppError, toErrorInfo } from '../result'
 import {
@@ -12,6 +12,7 @@ import {
   type NormalizeContext,
   type Raw
 } from './normalize'
+import { batchTransitionChoices } from './batchTransition'
 import { closesTapd } from './closing'
 import type { TapdClient } from './tapdClient'
 
@@ -162,6 +163,13 @@ export class TapdService {
     ])
     const description = htmlToText(rows?.[0]?.[entity]?.description)
     return { item, description, transitions }
+  }
+
+  async transitionOptions(keys: string[]): Promise<TapdBatchChoice[]> {
+    const groups = await Promise.all(
+      keys.map(async (key) => ({ key, transitions: await this.allowedTransitions(this.item(key)) }))
+    )
+    return batchTransitionChoices(groups)
   }
 
   async transition(key: string, to: string, comment?: string): Promise<void> {

@@ -1984,7 +1984,84 @@ textarea.mono {
 }
 
 .assistant-head select {
-  max-width: 120px;
+  max-width: 92px;
+}
+
+.assistant-head .icon-btn.active {
+  color: var(--text-title);
+}
+
+.assistant-history {
+  position: absolute;
+  z-index: 2;
+  top: 42px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.assistant-history > .hint {
+  margin: 6px;
+}
+
+.assistant-history-row {
+  display: flex;
+  align-items: center;
+}
+
+.assistant-history-item.active .assistant-history-title,
+.assistant-history-row.active .assistant-history-title {
+  color: var(--text-title);
+}
+
+.assistant-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assistant-history-item:hover:not(:disabled),
+.assistant-history-item.active,
+.assistant-history-row.active .assistant-history-item {
+  background: var(--bg-hover);
+}
+
+.assistant-history-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.assistant-history-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-history-time {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 12px;
 }
 
 .assistant-log {
@@ -2133,6 +2210,23 @@ textarea.mono {
   flex: 1;
   min-width: 160px;
   max-width: 320px;
+}
+
+.task-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.task-check input {
+  margin: 0;
+}
+
+.task-batch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 12px;
 }
 
 /* 分段开关：一体外框，选中块浮起 */

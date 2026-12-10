@@ -46,7 +46,7 @@ import type {
   InboxItem,
   KnowledgeSearchGroup,
   AssistantContext,
-  AssistantTurn,
+  AssistantSession,
   RepoStatus,
   Result,
   RunnerExitEvent,
@@ -62,6 +62,8 @@ import type {
   ShellSession,
   ScriptsInfo,
   TapdBoard,
+  TapdBatchChoice,
+  TapdBatchResult,
   TapdDetail,
   TapdStatus,
   TapdTransitionResult,
@@ -117,6 +119,8 @@ export const Channels = {
   tapdDetail: 'tapd.detail',
   tapdImage: 'tapd.image',
   tapdTransition: 'tapd.transition',
+  tapdTransitionOptions: 'tapd.transitionOptions',
+  tapdTransitionBatch: 'tapd.transitionBatch',
   tapdCreateCard: 'tapd.createCard',
   tapdOpenCard: 'tapd.openCard',
   tapdDispatchTerminal: 'tapd.dispatchTerminal',
@@ -184,6 +188,9 @@ export const Channels = {
   assistantSend: 'assistant.send',
   assistantConfirm: 'assistant.confirm',
   assistantCancel: 'assistant.cancel',
+  assistantSession: 'assistant.session',
+  assistantOpenThread: 'assistant.openThread',
+  assistantRemoveThread: 'assistant.removeThread',
   projectAdd: 'project.add',
   projectUpdate: 'project.update',
   projectRemove: 'project.remove',
@@ -229,6 +236,7 @@ export const Events = {
   knowledgeProgress: 'knowledge:progress',
   vaultSearchOpen: 'vaultSearch:open',
   todoCompose: 'todo:compose',
+  assistantOpen: 'assistant:open',
   multicaOpen: 'multica:open',
   multicaProject: 'multica:project',
   multicaIssue: 'multica:issue',
@@ -337,6 +345,8 @@ export interface WorkbenchApi {
     /** 用已保存的 TAPD 令牌拉取正文图片，返回可直接显示的内容 */
     image(url: string, workspaceId: string): Promise<Result<{ mime: string; base64: string }>>
     transition(key: string, to: string, comment?: string): Promise<Result<TapdTransitionResult>>
+    transitionOptions(keys: string[]): Promise<Result<TapdBatchChoice[]>>
+    transitionBatch(keys: string[], label: string, comment?: string): Promise<Result<TapdBatchResult>>
     /** 返回任务卡的 vault 相对路径 */
     createCard(key: string, projectId: string): Promise<Result<string>>
     openCard(relPath: string): Promise<Result<null>>
@@ -395,9 +405,12 @@ export interface WorkbenchApi {
     ingestClipboard(): Promise<Result<InboxItem>>
   }
   assistant: {
-    send(text: string, context: AssistantContext): Promise<Result<AssistantTurn>>
-    confirm(): Promise<Result<AssistantTurn>>
-    cancel(): Promise<Result<AssistantTurn>>
+    send(text: string, context: AssistantContext): Promise<Result<AssistantSession>>
+    confirm(): Promise<Result<AssistantSession>>
+    cancel(): Promise<Result<AssistantSession>>
+    session(): Promise<Result<AssistantSession>>
+    openThread(id: string | null): Promise<Result<AssistantSession>>
+    removeThread(id: string): Promise<Result<AssistantSession>>
   }
   project: {
     add(req: ProjectWriteRequest): Promise<Result<Project>>
@@ -474,6 +487,7 @@ export interface WorkbenchApi {
     vaultSearchOpen(cb: () => void): Unsubscribe
     /** 全局快捷键唤起待办输入 */
     todoCompose(cb: () => void): Unsubscribe
+    assistantOpen(cb: () => void): Unsubscribe
     /** 新窗口或主框架要打开 Multica 时，改到内嵌面板 */
     multicaOpen(cb: (url: string) => void): Unsubscribe
     /** 内嵌页面打开了某个 Multica 项目 */

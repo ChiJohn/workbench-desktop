@@ -60,6 +60,7 @@ import type {
   ProjectType,
   ProjectWriteRequest,
   ShellOpenOptions,
+  TapdBatchResult,
   TapdDetail,
   TapdKind,
   TapdTransitionResult,
@@ -72,6 +73,7 @@ import type { ApifoxPanel } from './apifoxView'
 import type { MulticaPanel, ViewBounds } from './multicaView'
 import type { ReportController } from './report'
 import type { KnowledgeController } from './knowledge'
+import { AssistantThreadStore } from '../core/assistant/threads'
 import { AssistantController } from './assistant'
 import type { ProjectAdmin } from '../core/registry/projectAdmin'
 import type { RepoClone } from '../core/registry/repoClone'
@@ -280,7 +282,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const card = await findCard(prefs.get().vaultPath, detail.item.id)
     return { ...detail, card }
   })
-  handle(Channels.tapdTransition, async (key: string, to: string, comment?: string): Promise<TapdTransitionResult> => {
+  const transitionOne = async (key: string, to: string, comment?: string): Promise<TapdTransitionResult> => {
     let commentError: TapdTransitionResult['commentError'] = null
     try {
       await tapd.transition(key, to, comment)
@@ -290,6 +292,22 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     }
     const close = (await tapd.closingStatus(key)) ? await closeLocalIssue(() => multica.closeByTapd(key)) : { identifier: null, warning: null }
     return { ...close, commentError }
+  }
+  handle(Channels.tapdTransition, (key: string, to: string, comment?: string) => transitionOne(key, to, comment))
+  handle(Channels.tapdTransitionOptions, (keys: string[]) => tapd.transitionOptions(keys))
+  handle(Channels.tapdTransitionBatch, async (keys: string[], label: string, comment?: string): Promise<TapdBatchResult> => {
+    const choice = (await tapd.transitionOptions(keys)).find((item) => item.label === label)
+    if (!choice || choice.targets.length === 0) throw new AppError('TAPD_TRANSITION_NOT_ALLOWED', '这些单都不能改成这个状态')
+    const succeeded: TapdBatchResult['succeeded'] = []
+    const failed: TapdBatchResult['failed'] = []
+    for (const target of choice.targets) {
+      try {
+        succeeded.push({ key: target.key, result: await transitionOne(target.key, target.to, comment) })
+      } catch (error) {
+        failed.push({ key: target.key, message: toErrorInfo(error).message })
+      }
+    }
+    return { label, succeeded, failed }
   })
   handle(Channels.tapdCreateCard, async (key: string, projectId: string) => {
     const project = await registry.require(projectId)
@@ -754,10 +772,18 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.knowledgeIngest, (paths: string[]) => knowledge.ingest(paths))
   handle(Channels.knowledgeIngestClipboard, () => knowledge.ingestClipboard())
 
-  const assistant = new AssistantController(services, knowledge, (text) => send(Events.assistantProgress, text))
+  const assistant = new AssistantController(
+    services,
+    knowledge,
+    (text) => send(Events.assistantProgress, text),
+    new AssistantThreadStore(join(app.getPath('userData'), 'assistant-threads.json'))
+  )
   handle(Channels.assistantSend, (text: string, context: AssistantContext) => assistant.send(text, context))
   handle(Channels.assistantConfirm, () => assistant.confirm())
   handle(Channels.assistantCancel, () => assistant.cancel())
+  handle(Channels.assistantSession, () => assistant.session())
+  handle(Channels.assistantOpenThread, (id: string | null) => assistant.openThread(id))
+  handle(Channels.assistantRemoveThread, (id: string) => assistant.removeThread(id))
 
   handle(Channels.projectAdd, async (req: ProjectWriteRequest) => {
     const project = await projects.add(req)
@@ -792,6 +818,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     }
     if (safePatch.todoHotkey !== undefined && safePatch.todoHotkey !== (prev.todoHotkey ?? '')) {
       hotkey.apply('todo', safePatch.todoHotkey)
+    }
+    if (safePatch.assistantHotkey !== undefined && safePatch.assistantHotkey !== (prev.assistantHotkey ?? '')) {
+      hotkey.apply('assistant', safePatch.assistantHotkey)
     }
     if (safePatch.autoLaunch !== undefined && safePatch.autoLaunch !== prev.autoLaunch) {
       try {
@@ -833,6 +862,13 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (backup.todoHotkey !== undefined && backup.todoHotkey !== (prefs.get().todoHotkey ?? '')) {
       try {
         hotkey.apply('todo', backup.todoHotkey)
+      } catch {
+        // ignore hotkey conflict on restore
+      }
+    }
+    if (backup.assistantHotkey !== undefined && backup.assistantHotkey !== (prefs.get().assistantHotkey ?? '')) {
+      try {
+        hotkey.apply('assistant', backup.assistantHotkey)
       } catch {
         // ignore hotkey conflict on restore
       }

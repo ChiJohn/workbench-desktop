@@ -31,6 +31,8 @@ describe('htmlToText', () => {
 
   it('turns images into absolute links', () => {
     expect(htmlToText('<p><img src="/tfl/captures/a.png" alt=""/></p>')).toBe('[图片] https://www.tapd.cn/tfl/captures/a.png')
+    expect(htmlToText(`<img src='/tfl/pictures/b.jpg'/>`)).toBe('[图片] https://www.tapd.cn/tfl/pictures/b.jpg')
+    expect(htmlToText(`<img src="data:image/gif;base64,AAAA" data-src="/tfl/captures/c.png"/>`)).toBe('[图片] https://www.tapd.cn/tfl/captures/c.png')
   })
 
   it('handles empty input', () => {

@@ -397,6 +397,8 @@ export interface Prefs {
   vaultSearchHotkey?: string
   /** Electron accelerator 格式。空字符串表示不注册新建待办快捷键 */
   todoHotkey?: string
+  /** Electron accelerator 格式。空字符串表示不注册唤起助手快捷键 */
+  assistantHotkey?: string
   terminal: 'wt' | 'powershell'
   /** 开机自动启动并隐藏到托盘 */
   autoLaunch?: boolean
@@ -463,6 +465,17 @@ export interface AssistantTurn {
   messages: AssistantMessage[]
   pending: AssistantPending | null
   clientAction: AssistantClientAction | null
+}
+
+export interface AssistantThreadSummary {
+  id: string
+  title: string
+  updatedAt: number
+}
+
+export interface AssistantSession extends AssistantTurn {
+  activeId: string | null
+  threads: AssistantThreadSummary[]
 }
 
 export interface ReportPrefs {
@@ -716,6 +729,8 @@ export interface MulticaDispatchRequest {
   agentId: string | null
   /** 这次不放进派单描述的设计稿 url、接口 target */
   align?: { skipDesigns?: string[]; skipApis?: string[] }
+  /** 挂到已有 Multica 任务。空则新建 */
+  issueId?: string | null
 }
 
 export interface MulticaProjectSyncResult {
@@ -826,6 +841,18 @@ export interface TapdTransition {
   label: string
   /** 需要在 TAPD 中填写的必填字段；非空时不能在工作台流转 */
   blockedBy: string[]
+}
+
+/** 批量流转时，同一个状态名下各张单各自的目标状态码 */
+export interface TapdBatchChoice {
+  label: string
+  targets: { key: string; to: string }[]
+}
+
+export interface TapdBatchResult {
+  label: string
+  succeeded: { key: string; result: TapdTransitionResult }[]
+  failed: { key: string; message: string }[]
 }
 
 export interface AlignState {

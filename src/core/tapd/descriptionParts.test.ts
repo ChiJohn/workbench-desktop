@@ -36,6 +36,30 @@ describe('loadTapdImage', () => {
     expect(data.base64).toBe(png.toString('base64'))
   })
 
+  it('downloads the temporary file from the image API', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const requested: string[] = []
+    const data = await loadTapdImage({
+      pageUrl: 'https://file.tapd.cn/compress/compress_img/1400/a.png?src=/tfl/captures/2024-12/tapd_1.png',
+      workspaceId: '35364280',
+      token: 'secret',
+      fetchImpl: async (url) => {
+        requested.push(String(url))
+        if (String(url).includes('/files/get_image')) {
+          return new Response(
+            JSON.stringify({ status: 1, data: { Attachment: { download_url: 'https://file.tapd.cn/attachments/tmp_download/pic' } }, info: 'success' }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+        }
+        return new Response(png, { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+      }
+    })
+    expect(requested[0]).toContain(encodeURIComponent('/tfl/captures/2024-12/tapd_1.png'))
+    expect(requested[1]).toBe('https://file.tapd.cn/attachments/tmp_download/pic')
+    expect(data.mime).toBe('image/png')
+    expect(data.base64).toBe(png.toString('base64'))
+  })
+
   it('refuses addresses outside TAPD', async () => {
     await expect(loadTapdImage({ pageUrl: 'https://cdn.example.com/a.png', workspaceId: '1', token: 't', fetchImpl: async () => new Response() })).rejects.toMatchObject({
       code: 'TAPD_IMAGE'

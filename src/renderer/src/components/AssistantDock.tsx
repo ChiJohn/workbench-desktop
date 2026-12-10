@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AssistantClientAction, AssistantContext, AssistantMessage, AssistantMode, AssistantPending, AssistantTurn, ReportWriter } from '../../../shared/types'
+import type { AssistantClientAction, AssistantContext, AssistantMessage, AssistantMode, AssistantPending, AssistantSession, AssistantThreadSummary, ReportWriter } from '../../../shared/types'
+import { DEFAULT_ASSISTANT_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
 import { assistantView } from '../../../shared/workspaceNav'
 import { api, unwrap } from '../api'
 import { usePrefs, useRegistry, useSavePrefs } from '../queries'
@@ -13,6 +14,15 @@ const MODES: { value: AssistantMode; label: string }[] = [
   { value: 'ask', label: '问答' },
   { value: 'act', label: '操作' }
 ]
+
+function threadTime(updatedAt: number): string {
+  const date = new Date(updatedAt)
+  const hours = `${date.getHours()}`.padStart(2, '0')
+  const minutes = `${date.getMinutes()}`.padStart(2, '0')
+  const clock = `${hours}:${minutes}`
+  if (date.toDateString() === new Date().toDateString()) return clock
+  return `${date.getMonth() + 1}/${date.getDate()} ${clock}`
+}
 
 function applyAction(action: AssistantClientAction | null): void {
   if (!action) return
@@ -48,12 +58,47 @@ export function AssistantDock() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const logRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const inflight = useRef(false)
+  const [focusTick, setFocusTick] = useState(0)
+  const [threads, setThreads] = useState<AssistantThreadSummary[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   const writer = prefs.data?.assistant?.writer ?? 'cursor'
   const mode = prefs.data?.assistant?.mode ?? 'ask'
 
   useEffect(() => api.on.assistantProgress(setProgress), [])
+  useEffect(
+    () =>
+      api.on.assistantOpen(() => {
+        setOpen(true)
+        setFocusTick((tick) => tick + 1)
+      }),
+    []
+  )
+  useEffect(() => {
+    if (!open) return
+    inputRef.current?.focus()
+  }, [open, focusTick])
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat) return
+      if (document.querySelector('.modal-mask')) return
+      const ui = useUi.getState()
+      if (ui.commandOpen || ui.settingsOpen) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (historyOpen) {
+        setHistoryOpen(false)
+        return
+      }
+      setOpen(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, historyOpen])
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
   }, [messages, pending, progress, open])
@@ -69,12 +114,22 @@ export function AssistantDock() {
     }
   }
 
-  const accept = (turn: AssistantTurn) => {
-    setMessages(turn.messages)
-    setPending(turn.pending)
-    applyAction(turn.clientAction)
+  const accept = (session: AssistantSession) => {
+    setMessages(session.messages)
+    setPending(session.pending)
+    setThreads(session.threads)
+    setActiveId(session.activeId)
+    applyAction(session.clientAction)
     setProgress('')
   }
+
+  useEffect(() => {
+    void unwrap(api.assistant.session())
+      .then((session) => {
+        if (!inflight.current) accept(session)
+      })
+      .catch(() => undefined)
+  }, [])
 
   const send = async () => {
     const text = draft.trim()
@@ -122,9 +177,35 @@ export function AssistantDock() {
     }
   }
 
+  const chooseThread = async (id: string | null) => {
+    if (busy || id === activeId) {
+      setHistoryOpen(false)
+      return
+    }
+    try {
+      accept(await unwrap(api.assistant.openThread(id)))
+      setHistoryOpen(false)
+      setFocusTick((tick) => tick + 1)
+    } catch (error) {
+      toast.error(error, '切换对话失败')
+    }
+  }
+
+  const removeThread = async (id: string) => {
+    const title = threads.find((thread) => thread.id === id)?.title ?? '这条对话'
+    if (!window.confirm(`删除「${title}」？`)) return
+    try {
+      accept(await unwrap(api.assistant.removeThread(id)))
+    } catch (error) {
+      toast.error(error, '删除对话失败')
+    }
+  }
+
   const setWriter = (value: ReportWriter) => save.mutate({ assistant: { writer: value } })
   const setMode = (value: AssistantMode) => save.mutate({ assistant: { mode: value } })
   const drag = useFabDrag('wb.fab.assistant', open)
+  const hotkey = prefs.data?.assistantHotkey
+  const hotkeyLabel = hotkey === '' ? '' : acceleratorLabel(hotkey || DEFAULT_ASSISTANT_HOTKEY)
 
   return (
     <>
@@ -132,7 +213,7 @@ export function AssistantDock() {
         ref={drag.fabRef}
         className={`assistant-fab${drag.dragging ? ' dragging' : ''}`}
         style={drag.fabStyle}
-        title="助手，按住可拖动"
+        title={hotkeyLabel ? `助手（${hotkeyLabel}），按住可拖动` : '助手，按住可拖动'}
         onPointerDown={drag.onPointerDown}
         onClick={(event) => {
           drag.onClick(event)
@@ -160,10 +241,39 @@ export function AssistantDock() {
               ))}
             </select>
             <span className="spacer" />
-            <button className="icon-btn" title="关闭" onClick={() => setOpen(false)}>
+            <button className={`icon-btn${historyOpen ? ' active' : ''}`} title="历史对话" onClick={() => setHistoryOpen((value) => !value)}>
+              历史
+            </button>
+            <button
+              className="icon-btn"
+              title="关闭"
+              onClick={() => {
+                setHistoryOpen(false)
+                setOpen(false)
+              }}
+            >
               ×
             </button>
           </div>
+          {historyOpen && (
+            <div className="assistant-history">
+              <button type="button" className={`assistant-history-item${!activeId ? ' active' : ''}`} disabled={busy || !activeId} onClick={() => void chooseThread(null)}>
+                <span className="assistant-history-title">新对话</span>
+              </button>
+              {threads.length === 0 && <p className="hint">还没有历史对话</p>}
+              {threads.map((thread) => (
+                <div key={thread.id} className={`assistant-history-row${thread.id === activeId ? ' active' : ''}`}>
+                  <button type="button" className="assistant-history-item" disabled={busy} onClick={() => void chooseThread(thread.id)}>
+                    <span className="assistant-history-title">{thread.title}</span>
+                    <span className="assistant-history-time">{threadTime(thread.updatedAt)}</span>
+                  </button>
+                  <button type="button" className="icon-btn" title="删除" disabled={busy} onClick={() => void removeThread(thread.id)}>
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="assistant-log" ref={logRef}>
             {messages.length === 0 && (
               <p className="hint">可以问项目状态、待办和笔记。操作模式可以代为打开项目、拉取代码、运行脚本，执行前会先确认。</p>
@@ -191,6 +301,7 @@ export function AssistantDock() {
           </div>
           <div className="assistant-compose">
             <textarea
+              ref={inputRef}
               rows={2}
               value={draft}
               placeholder={pending ? '先确认或取消上一步' : '问一句，Enter 发送'}

@@ -88,6 +88,8 @@ const api: WorkbenchApi = {
     detail: (key) => invoke(Channels.tapdDetail, key),
     image: (url, workspaceId) => invoke(Channels.tapdImage, url, workspaceId),
     transition: (key, to, comment) => invoke(Channels.tapdTransition, key, to, comment),
+    transitionOptions: (keys) => invoke(Channels.tapdTransitionOptions, keys),
+    transitionBatch: (keys, label, comment) => invoke(Channels.tapdTransitionBatch, keys, label, comment),
     createCard: (key, projectId) => invoke(Channels.tapdCreateCard, key, projectId),
     openCard: (relPath) => invoke(Channels.tapdOpenCard, relPath),
     dispatchTerminal: (req) => invoke(Channels.tapdDispatchTerminal, req)
@@ -142,7 +144,10 @@ const api: WorkbenchApi = {
   assistant: {
     send: (text, context) => invoke(Channels.assistantSend, text, context),
     confirm: () => invoke(Channels.assistantConfirm),
-    cancel: () => invoke(Channels.assistantCancel)
+    cancel: () => invoke(Channels.assistantCancel),
+    session: () => invoke(Channels.assistantSession),
+    openThread: (id) => invoke(Channels.assistantOpenThread, id),
+    removeThread: (id) => invoke(Channels.assistantRemoveThread, id)
   },
   project: {
     add: (req) => invoke(Channels.projectAdd, req),
@@ -204,6 +209,7 @@ const api: WorkbenchApi = {
     knowledgeProgress: (cb) => subscribe(Events.knowledgeProgress, cb),
     vaultSearchOpen: (cb) => subscribe(Events.vaultSearchOpen, cb),
     todoCompose: (cb) => subscribe(Events.todoCompose, cb),
+    assistantOpen: (cb) => subscribe(Events.assistantOpen, cb),
     multicaOpen: (cb) => subscribe<string>(Events.multicaOpen, cb),
     multicaProject: (cb) => subscribe<string>(Events.multicaProject, cb),
     multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),
