@@ -2516,13 +2516,42 @@ textarea.mono {
   line-height: 1.65;
 }
 
-.task-picture {
+.task-picture-btn {
   display: block;
   max-width: min(100%, 720px);
   margin: 8px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.task-picture {
+  display: block;
+  max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-inset);
+}
+
+.task-picture-mask {
+  cursor: zoom-out;
+}
+
+.task-picture-full {
+  max-width: min(1200px, calc(100vw - 64px));
+  max-height: calc(100vh - 64px);
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+.task-picture-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: #fff;
+  font-size: 22px;
 }
 
 .task-picture-link {

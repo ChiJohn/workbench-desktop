@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { descriptionParts, isTapdImageUrl } from '../../../core/tapd/descriptionParts'
 import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
@@ -30,6 +31,7 @@ function displayId(kind: TapdKind, id: string, workspaceId: string): string | nu
 function TaskPicture({ url, workspaceId }: { url: string; workspaceId: string }) {
   const tapd = isTapdImageUrl(url)
   const [broken, setBroken] = useState(false)
+  const [preview, setPreview] = useState(false)
   const image = useQuery({
     queryKey: ['tapdImage', workspaceId, url],
     queryFn: () => unwrap(api.tapd.image(url, workspaceId)),
@@ -37,12 +39,41 @@ function TaskPicture({ url, workspaceId }: { url: string; workspaceId: string })
     staleTime: 10 * 60_000,
     retry: false
   })
-  if (tapd && image.data) return <img className="task-picture" src={`data:${image.data.mime};base64,${image.data.base64}`} alt="" />
-  if (!tapd && !broken) return <img className="task-picture" src={url} alt="" onError={() => setBroken(true)} />
+  const src = tapd && image.data ? `data:${image.data.mime};base64,${image.data.base64}` : !tapd && !broken ? url : ''
+  useEffect(() => {
+    if (!preview) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setPreview(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [preview])
+  if (!src) {
+    return (
+      <button className="btn btn-ghost task-picture-link" type="button" onClick={() => void api.app.openExternal(url)}>
+        {tapd && image.isPending ? '图片加载中…' : `[图片] ${url}`}
+      </button>
+    )
+  }
   return (
-    <button className="btn btn-ghost task-picture-link" type="button" onClick={() => void api.app.openExternal(url)}>
-      {tapd && image.isPending ? '图片加载中…' : `[图片] ${url}`}
-    </button>
+    <>
+      <button type="button" className="task-picture-btn" title="放大预览" onClick={() => setPreview(true)}>
+        <img className="task-picture" src={src} alt="" onError={() => setBroken(true)} />
+      </button>
+      {preview &&
+        createPortal(
+          <div className="modal-mask task-picture-mask" role="dialog" aria-label="图片预览" onMouseDown={(event) => event.target === event.currentTarget && setPreview(false)}>
+            <img className="task-picture-full" src={src} alt="" />
+            <button type="button" className="icon-btn task-picture-close" title="关闭" onClick={() => setPreview(false)}>
+              ×
+            </button>
+          </div>,
+          document.body
+        )}
+    </>
   )
 }
 
