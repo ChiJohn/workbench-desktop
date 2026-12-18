@@ -35,3 +35,6 @@ export function aiTabTitle(tool: AiTool, detail: string | null | undefined): str
   const text = detail?.replace(/\s+/g, ' ').trim()
   return text ? `${label} · ${text.slice(0, 40)}` : label
 }
+
+/** Keep locally prepared Multica notes independent of terminal AI task bindings. */
+export const multicaWorktreeKey = (tapdKey: string): string => `multica:${tapdKey}`

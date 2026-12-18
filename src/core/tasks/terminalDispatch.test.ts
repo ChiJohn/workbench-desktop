@@ -6,6 +6,7 @@ import { readSection, writeSection } from '../markdown/sections'
 import {
   buildTerminalAiLaunchLine,
   knowledgeDispatchQuery,
+  recordTerminalDispatch,
   renderKnowledgeDispatchContext,
   upsertVaultTerminalTaskCard
 } from './terminalDispatch'
@@ -172,5 +173,38 @@ describe('terminalDispatch', () => {
     expect(line).toContain('知识库')
     expect(buildTerminalAiLaunchLine({ writer: 'cursor', cardFullPath: 'C:/card.md', title: 't' })).toMatch(/^cursor-agent "/)
     expect(buildTerminalAiLaunchLine({ writer: 'codex', cardFullPath: 'C:/card.md', title: 't' })).toMatch(/^codex "/)
+  })
+
+  it('records the actual revision only after the terminal launch command was sent', async () => {
+    const vaultPath = mkdtempSync(join(tmpdir(), 'wb-terminal-record-'))
+    try {
+      const { cardFullPath } = await upsertVaultTerminalTaskCard({
+        vaultPath, project: { name: 'app', obsidianLink: 'app', repoPath: 'D:/app' },
+        writer: 'codex', title: 'worktree task', description: 'description', recordDispatch: false
+      })
+      const prepared = readFileSync(cardFullPath, 'utf8')
+      expect(prepared).toContain('status: todo')
+      expect(prepared).not.toContain('启动命令')
+      await recordTerminalDispatch(cardFullPath, 'codex', 'task/tapd-123')
+      const launched = readFileSync(cardFullPath, 'utf8')
+      expect(launched).toContain('status: doing')
+      expect(launched).toContain('执行分支/版本 task/tapd-123')
+    } finally {
+      rmSync(vaultPath, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves variable markers as literal text in the PowerShell prompt', () => {
+    const line = buildTerminalAiLaunchLine({ writer: 'codex', cardFullPath: 'C:/card$.md', title: '金额 $total，标记 `tag`' })
+    expect(line).toContain('C:/card`$.md')
+    expect(line).toContain('金额 `$total，标记 ``tag``')
+  })
+
+  it('passes literal text to POSIX shells without PowerShell escaping', () => {
+    const line = buildTerminalAiLaunchLine({
+      writer: 'claude', cardFullPath: '/tmp/card.md', title: "user's $total", shell: 'posix'
+    })
+    expect(line).toMatch(/^claude '/)
+    expect(line).toContain(`user'"'"'s $total`)
   })
 })

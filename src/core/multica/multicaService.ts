@@ -111,16 +111,35 @@ export interface MulticaServiceDeps {
   webProfile?: (pageUrl?: string) => string | undefined
 }
 
+function inlineDispatchCode(value: string): string {
+  const ticks = value.match(/`+/g) ?? []
+  const delimiter = '`'.repeat(1 + Math.max(0, ...ticks.map((run) => run.length)))
+  return ticks.length ? `${delimiter} ${value} ${delimiter}` : `\`${value}\``
+}
+
 export function dispatchDescription(input: {
   repoPath: string | null
   branch?: string | null
+  branchNote?: string
+  worktreeNote?: { cwd: string; branch: string | null }
   kind: TapdKind
   url: string
   body: string
 }): string {
   const parts = []
   if (input.repoPath) parts.push(`## 仓库\n\n\`${input.repoPath}\``)
-  if (input.branch) parts.push(`## 分支\n\n\`${input.branch}\``)
+  const note = input.branchNote?.replace(/[\r\n]+/g, ' ').trim()
+  if (input.worktreeNote) {
+    const { cwd, branch } = input.worktreeNote
+    parts.push(
+      `## 工作树备注\n\n本地工作树：${inlineDispatchCode(cwd)}\n\n任务分支：${inlineDispatchCode(branch ?? '分离 HEAD')}` +
+      '\n\n此备注不会更改 Multica 的执行目录或工作树。请先核对目录和分支；如果该目录不可访问或环境不符，先确认再修改代码。'
+    )
+  } else if (note) {
+    parts.push(`## 分支备注\n\n${inlineDispatchCode(note)}\n\n这是本次任务的目标分支提示，不会更改 Multica 的执行目录或工作树。请先核对当前分支，不一致时先确认再修改代码。`)
+  } else if (input.branch) {
+    parts.push(`## 分支\n\n\`${input.branch}\``)
+  }
   parts.push(`## 来源\n\nTAPD ${KIND_LABELS[input.kind]}：${input.url}`)
   parts.push(`## 描述\n\n${input.body.trim() || '（TAPD 正文为空）'}`)
   return `${parts.join('\n\n')}\n`
@@ -187,6 +206,12 @@ export class MulticaService {
 
   async project(projectId: string): Promise<MulticaProject | null> {
     return this.context(await this.loadMeta()).projects.get(projectId) ?? null
+  }
+
+  async localIssueRepo(id: string): Promise<string | null> {
+    const { opts, ctx } = await this.scope(DEFAULT_MULTICA_WEB_URL)
+    const raw = await this.cli.json<RawIssue>(['issue', 'get', id], opts)
+    return this.localIssue(raw, ctx).repoId
   }
 
   /** 内嵌页面所在服务上的项目。传入页面地址时跟这一页同一台，否则用设置里的地址。 */

@@ -43,7 +43,7 @@ function fakeTapd(fail: string[] = []) {
         if (params.id) return ok(wrap('Story', [{ id: params.id, description: '<p>正文</p>' }]))
         return ok(
           wrap('Story', [
-            { id: `${ws}01`, workspace_id: ws, name: '未启动需求', status: 'status_4', owner: `a;${ME};`, iteration_id: 'it1', modified: '2026-10-23 10:00:00', workitem_type_id: 'wt' },
+            { id: `${ws}01`, workspace_id: ws, name: '未启动需求', status: 'status_4', owner: `a;${ME};`, iteration_id: 'it1', created: '2026-10-22 09:00:00', modified: '2026-10-23 10:00:00', workitem_type_id: 'wt' },
             { id: `${ws}02`, workspace_id: ws, name: '已上线需求', status: 'status_8', owner: `${ME};`, iteration_id: 'it1', modified: '2026-10-22 10:00:00' },
             { id: `${ws}03`, workspace_id: ws, name: '模糊匹配', status: 'status_4', owner: `${ME}2;`, iteration_id: '0', modified: '2026-10-21 10:00:00' }
           ])
@@ -59,7 +59,7 @@ function fakeTapd(fail: string[] = []) {
       case '/tasks':
         return ok(
           wrap('Task', [
-            { id: `${ws}21`, name: '进行中任务', status: 'progressing', owner: `${ME};`, iteration_id: 'it2', story_id: `${ws}01`, modified: '2026-10-23 11:00:00' },
+            { id: `${ws}21`, name: '进行中任务', status: 'progressing', owner: `${ME};`, iteration_id: 'it2', story_id: `${ws}01`, created: '2026-10-21 09:00:00', modified: '2026-10-23 11:00:00' },
             { id: `${ws}22`, name: '已完成任务', status: 'done', owner: `${ME};`, iteration_id: 'it2', modified: '2026-10-23 12:00:00' }
           ])
         )
@@ -104,10 +104,22 @@ describe('TapdService.board', () => {
     ])
     expect(board.errors).toEqual([])
     const ws1 = board.items.filter((i) => i.workspaceId === '1')
-    expect(ws1.map((i) => i.title)).toEqual(['新缺陷', '进行中任务', '未启动需求'])
+    expect(ws1.map((i) => i.title)).toEqual(expect.arrayContaining(['新缺陷', '进行中任务', '未启动需求']))
+    expect(ws1).toHaveLength(3)
     const story = ws1.find((i) => i.kind === 'story')
     expect(story).toMatchObject({ statusLabel: '未启动', iterationName: '迭代it1', workspaceName: '多经项目' })
     expect(ws1.find((i) => i.kind === 'task')).toMatchObject({ workspaceId: '1', statusLabel: '进行中', storyId: '101' })
+  })
+
+  it('sorts by creation time across projects, using the item key for ties and putting missing dates last', async () => {
+    const board = await service.board()
+    expect(board.items.map((item) => item.key)).toEqual([
+      'story:101', 'story:201', 'task:121', 'task:221', 'bug:111', 'bug:211'
+    ])
+    expect(board.items[0]).toMatchObject({ created: '2026-10-22 09:00:00', modified: '2026-10-23 10:00:00' })
+    for (const entity of ['/stories', '/bugs', '/tasks']) {
+      expect(tapd.calls.find((call) => call.path === entity)?.params.fields.split(',')).toContain('created')
+    }
   })
 
   it('caches metadata between refreshes and clears it on force', async () => {

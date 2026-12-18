@@ -88,6 +88,25 @@ export interface GitWorktree {
   bare: boolean
 }
 
+export interface ProjectWorktreeCreate {
+  cwd: string
+  branch: string
+  baseRef: string
+  checkoutExisting?: boolean
+}
+
+export interface ProjectWorktreeRow extends GitWorktree {
+  main: boolean
+  available: boolean
+  changes: number | null
+  removalBlock?: string
+}
+
+export interface ProjectWorktreeOverview {
+  trees: ProjectWorktreeRow[]
+  creation: NonNullable<TerminalTargetOptions['creation']>
+}
+
 export interface RepoStatus {
   /** detached HEAD 时为 null */
   branch: string | null
@@ -226,6 +245,8 @@ export interface ShellBuffer {
 export type OpenerKind = 'cursor' | 'terminal' | 'explorer' | 'wechat'
 
 export interface RepoPrefs {
+  /** 终端 AI 派单的项目默认模式，与 Multica 和当前 Git 视图独立。 */
+  terminalExecutionMode?: TerminalExecutionMode
   pinned?: boolean
   favoriteScripts?: string[]
   apifoxUrl?: string
@@ -762,6 +783,10 @@ export interface MulticaDispatchRequest {
   title: string
   /** 用户在派单弹窗编辑后的描述；未传时使用 TAPD 原描述 */
   description?: string
+  /** 作为正文/评论发送，不改变 Multica 的执行目录。 */
+  branchNote?: string
+  /** 由工作台准备本地工作树，仅将结果作为备注发送。 */
+  worktree?: Extract<TerminalTargetSelection, { mode: 'create' | 'bound' }> | (TerminalTarget & { mode: 'worktree' })
   /** multica 项目 id；null 表示不归属项目 */
   projectId: string | null
   /** null 表示暂不指派 */
@@ -790,9 +815,43 @@ export interface MulticaDispatchResult {
   warning?: string
 }
 
+export type TerminalExecutionMode = 'in_place' | 'worktree'
+
+export interface TerminalTarget {
+  cwd: string
+  branch: string | null
+  /** 只在 detached HEAD 下用来校验是否移动到了不同提交。 */
+  detachedHead?: string
+}
+
+export interface TerminalTaskBinding extends TerminalTarget {
+  projectId: string
+  repoPath: string
+  gitCommonDir: string
+  mode: TerminalExecutionMode
+}
+
+export interface TerminalTargetOption extends TerminalTarget {
+  changes: number
+  occupiedBy: string[]
+}
+
+export interface TerminalTargetOptions {
+  defaultMode: TerminalExecutionMode
+  inPlace: TerminalTargetOption | null
+  worktrees: TerminalTargetOption[]
+  creation?: { cwd: string; branch: string; baseRefs: string[]; suggestedBase: string; checkedOutBranches: string[] }
+}
+
+export type TerminalTargetSelection =
+  | { mode: 'bound' }
+  | { mode: 'create'; cwd: string; branch: string; baseRef: string; checkoutExisting?: boolean; rebind?: boolean }
+  | (TerminalTarget & { mode: TerminalExecutionMode; rebind?: boolean; saveDefault?: boolean })
+
 export interface TerminalDispatchRequest {
   tapdKey?: string
   projectId: string
+  target: TerminalTargetSelection
   writer: ReportWriter
   title: string
   description: string
@@ -802,9 +861,10 @@ export interface TerminalDispatchRequest {
 }
 
 export interface TerminalDispatchResult {
-  shellLine: string
-  promptFile: string
+  session: ShellSession
+  reused: boolean
   card: string | null
+  warning?: string
 }
 
 export interface MulticaCommitRequest {
@@ -856,6 +916,7 @@ export interface TapdItem {
   iterationName: string | null
   owners: string[]
   priority: string | null
+  created?: string
   modified: string
   url: string
   /** 任务所属需求 */

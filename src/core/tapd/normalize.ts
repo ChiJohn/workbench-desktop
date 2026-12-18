@@ -104,6 +104,7 @@ function base(kind: TapdKind, raw: Raw, ctx: NormalizeContext, title: string, ow
     ...iteration(raw, ctx),
     owners: splitOwners(owners),
     priority: raw.priority_label || raw.priority || null,
+    ...(raw.created?.trim() && { created: raw.created.trim() }),
     modified: raw.modified ?? '',
     url: itemUrl(kind, workspaceId, id)
   }

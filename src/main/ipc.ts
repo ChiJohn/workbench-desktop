@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { loadTapdImage } from '../core/tapd/previewImage'
 import { AlignController, appendAlign } from './align'
 import { stopOcrService } from './paddleRecognize'
@@ -16,9 +16,12 @@ import { createCard, findCard, findCardBy, backfillCard, backfillEvidence, proje
 import {
   buildTerminalAiLaunchLine,
   knowledgeDispatchQuery,
+  recordTerminalDispatch,
   renderKnowledgeDispatchContext,
   upsertVaultTerminalTaskCard
 } from '../core/tasks/terminalDispatch'
+import { TerminalBindingStore, TerminalTargetService } from '../core/tasks/terminalTarget'
+import { TerminalLaunchSessions } from '../core/tasks/terminalLaunch'
 import { mapLimit } from '../core/concurrency'
 import { desktopExe, multicaRuntimeEnv, resolveCliPath } from '../core/multica/multicaCli'
 import { execCommand } from '../core/exec'
@@ -39,6 +42,7 @@ import { detectType } from '../core/registry/detectType'
 import { writeProjectLookup } from '../core/lookup/scanRepo'
 import { defaultAiSessionRoots, listAiSessions } from '../core/shell/aiSessions'
 import { Channels, Events, type FetchAllMap, type StatusMap } from '../shared/ipc'
+import { dirsMatch, multicaWorktreeKey } from '../shared/aiTerminal'
 import type {
   MulticaCommitRequest,
   MulticaCompleteResult,
@@ -63,12 +67,15 @@ import type {
   ProjectType,
   LookupResult,
   ProjectWriteRequest,
+  ProjectWorktreeCreate,
+  ProjectWorktreeOverview,
   ShellOpenOptions,
   TapdBatchResult,
   TapdDetail,
   TapdKind,
   TapdTransitionResult,
   TerminalDispatchRequest,
+  TerminalDispatchResult,
   TodoToggleResult,
   HistoryQuery
 } from '../shared/types'
@@ -144,6 +151,12 @@ async function availableProjects({ registry }: Services): Promise<Project[]> {
 export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, apifoxPanel, send }: IpcDeps): void {
   registerFloatWindows()
   const { registry, git, runner, launcher, prefs, release, tapd, tapdToken, apifoxToken, cnbToken, multica } = services
+  const shells = new ShellHost(services)
+  const userData = app.getPath('userData')
+  const terminalTargets = new TerminalTargetService(
+    git, new TerminalBindingStore(join(userData, 'terminal-bindings.json')), join(userData, 'task-worktrees')
+  )
+  const terminalSessions = new TerminalLaunchSessions()
   const align = new AlignController({
     vault: () => prefs.get().vaultPath,
     token: () => apifoxToken.get(),
@@ -199,6 +212,64 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return null
   })
   handle(Channels.gitWorktrees, async (id: string) => git.worktrees((await registry.require(id)).repoPath))
+  const protectedWorktreePaths = (projects: Project[]) => [
+    ...projects.map((project) => project.repoPath),
+    ...terminalTargets.boundDirectories(),
+    ...shells.list().filter((session) => session.status === 'running').map((session) => session.cwd)
+  ]
+  handle(Channels.gitWorktreeOverview, async (id: string): Promise<ProjectWorktreeOverview> => {
+    const project = await registry.require(id)
+    const [{ projects }, trees, refs] = await Promise.all([
+      registry.current(), git.worktrees(project.repoPath), git.branches(project.repoPath)
+    ])
+    const protectedPaths = protectedWorktreePaths(projects)
+    const rows = await mapLimit(trees, 4, async (tree, index) => {
+      const available = existsSync(tree.path)
+      const changes = available ? await git.status(tree.path).then((status) => status.changes, () => null) : null
+      const main = index === 0
+      const removalBlock = main ? '主工作树不可移除' :
+        !available ? '目录不存在' :
+        protectedPaths.some((path) => dirsMatch(path, tree.path)) ? '项目、任务或终端正在使用' :
+        !tree.branch ? '分离 HEAD，需先保存分支' :
+        changes === null ? '无法确认工作树状态' : changes > 0 ? '有未提交改动' : undefined
+      return { ...tree, main, available, changes, removalBlock }
+    })
+    return {
+      trees: rows,
+      creation: {
+        cwd: join(dirname(project.repoPath), `${basename(project.repoPath)}-worktree`),
+        branch: '',
+        baseRefs: [...refs.local.map((ref) => `refs/heads/${ref}`), ...refs.remote.map((ref) => `refs/remotes/${ref}`)],
+        suggestedBase: refs.current ? `refs/heads/${refs.current}` : '',
+        checkedOutBranches: trees.flatMap((tree) => tree.branch ? [tree.branch] : [])
+      }
+    }
+  })
+  handle(Channels.gitCreateWorktree, async (id: string, input: ProjectWorktreeCreate) => {
+    await git.createProjectWorktree((await registry.require(id)).repoPath, input)
+    return null
+  })
+  handle(Channels.gitOpenWorktree, async (id: string, cwd: string) => {
+    const path = await git.requireWorktree((await registry.require(id)).repoPath, cwd)
+    const error = await shell.openPath(path)
+    if (error) throw new AppError('WORKTREE_OPEN', '无法打开工作树目录', error)
+    return null
+  })
+  handle(Channels.gitRemoveWorktree, async (id: string, cwd: string) => {
+    const project = await registry.require(id)
+    const { projects } = await registry.current()
+    const repoIds = new Set(projects.filter((item) => dirsMatch(item.repoPath, project.repoPath)).map((item) => item.id))
+    if (runner.list().some((run) => repoIds.has(run.projectId) && run.status === 'running') ||
+      release.list().some((job) => repoIds.has(job.projectId) && job.status === 'running')) {
+      throw new AppError('WORKTREE_IN_USE', '请先停止项目正在运行的脚本或发版任务')
+    }
+    await git.removeProjectWorktree(project.repoPath, cwd, protectedWorktreePaths(projects))
+    const repos = Object.fromEntries(Object.entries(prefs.get().repos)
+      .filter(([, value]) => value.worktreePath && dirsMatch(value.worktreePath, cwd))
+      .map(([projectId]) => [projectId, { worktreePath: '' }]))
+    if (Object.keys(repos).length) prefs.update({ repos })
+    return null
+  })
   handle(Channels.gitBranches, async (id: string) => git.branches(await repoPath(id)))
   handle(Channels.gitCheckout, async (id: string, branch: string) => {
     await git.checkout(await repoPath(id), branch)
@@ -331,11 +402,38 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     )
     return null
   })
-  handle(Channels.tapdDispatchTerminal, async (req: TerminalDispatchRequest) => {
+  handle(Channels.tapdTerminalBinding, (key: string) => terminalTargets.binding(key))
+  handle(Channels.tapdTerminalTargets, async (projectId: string, key?: string) => {
+    const project = await registry.require(projectId)
+    const repoPrefs = prefs.get().repos[project.id]
+    return terminalTargets.options(project, repoPrefs?.worktreePath, repoPrefs?.terminalExecutionMode ?? 'in_place', key)
+  })
+  handle(Channels.tapdTerminalGitView, async (key: string) => {
+    const binding = terminalTargets.binding(key)
+    if (!binding) throw new AppError('TERMINAL_UNBOUND', '此任务还没有执行目录')
+    await terminalTargets.verify(await registry.require(binding.projectId), binding)
+    const next = prefs.update({
+      repos: { [binding.projectId]: { worktreePath: dirsMatch(binding.repoPath, binding.cwd) ? '' : binding.cwd } }
+    })
+    return { projectId: binding.projectId, prefs: publicPrefs(next) }
+  })
+  const launchTerminalTask = async (req: TerminalDispatchRequest): Promise<TerminalDispatchResult> => {
+    const existing = terminalSessions.find(req.tapdKey, shells.list())
+    if (existing && req.target.mode !== 'bound') {
+      throw new AppError('TERMINAL_TASK_RUNNING', '此任务已有打开的终端。如需更换目录，请先关闭原终端')
+    }
     const project = await registry.require(req.projectId)
-    const vaultPath = requireVaultPath()
     const title = req.title.trim()
     if (!title) throw new AppError('INVALID_TITLE', '任务标题不能为空')
+    const prepare = () => terminalTargets.prepare(project, req.target, prefs.get().repos[project.id]?.worktreePath, req.tapdKey)
+    if (existing) {
+      await prepare()
+      return { session: existing, reused: true, card: null }
+    }
+
+    const vaultPath = requireVaultPath()
+    // Validate an existing directory before doing remote/context work; create only after loading the TAPD task.
+    const prepared = req.target.mode === 'create' ? null : await prepare()
 
     let tapdItem = undefined
     let finalDesc = req.description ?? ''
@@ -351,9 +449,10 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       contracts = aligned.contracts
     }
 
+    const target = prepared ?? await prepare()
     const uaLoc = resolveProjectUaLocation(vaultPath, project)
     const uaContext = uaLoc.graphDir
-      ? buildUaDispatchContext(project.repoPath, `${title}\n${finalDesc}`, 6, {
+      ? buildUaDispatchContext(target.cwd, `${title}\n${finalDesc}`, 6, {
           graphDir: uaLoc.graphDir,
           graphRel: uaLoc.graphRel
         })
@@ -369,7 +468,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       }
     }
 
-    const branch = await git.status(await repoPath(project.id)).then((item) => item.branch).catch(() => null)
     const { cardRel, cardFullPath } = await upsertVaultTerminalTaskCard({
       vaultPath,
       project,
@@ -381,16 +479,39 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       contracts,
       uaContext,
       knowledgeContext,
-      branch
+      recordDispatch: false
     })
 
     const shellLine = buildTerminalAiLaunchLine({
       writer: req.writer,
       cardFullPath,
-      title
+      title,
+      shell: process.platform === 'win32' ? 'powershell' : 'posix'
     })
-    return { shellLine, promptFile: cardFullPath, card: cardRel }
-  })
+    await terminalTargets.verify(await registry.require(req.projectId), target)
+    // Keep the validated binding even if opening or writing to the terminal fails.
+    if (req.tapdKey && req.target.mode !== 'bound' && req.target.mode !== 'create') terminalTargets.save(req.tapdKey, target)
+    if ((req.target.mode === 'worktree' || req.target.mode === 'in_place') && req.target.saveDefault) {
+      prefs.update({ repos: { [project.id]: { terminalExecutionMode: req.target.mode } } })
+    }
+    const session = await shells.open(project.id, 120, 28, 'powershell', {
+      cwd: target.cwd,
+      title: `${project.name} · ${title.slice(0, 40)}`
+    })
+    try {
+      shells.write(session.id, `${shellLine}\r`)
+    } catch (error) {
+      shells.close(session.id)
+      throw error
+    }
+    const revision = target.branch ?? (target.detachedHead ? `HEAD ${target.detachedHead}` : null)
+    const warning = await recordTerminalDispatch(cardFullPath, req.writer, revision)
+      .then(() => undefined, () => '终端已启动，但任务卡的执行记录未能写入。')
+    return { session: shells.list().find((item) => item.id === session.id) ?? session, reused: false, card: cardRel, warning }
+  }
+  handle(Channels.tapdDispatchTerminal, (req: TerminalDispatchRequest) =>
+    terminalSessions.run(req.tapdKey, () => launchTerminalTask(req))
+  )
 
   handle(Channels.apifoxStatus, () => apifoxToken.status())
   handle(Channels.apifoxSetToken, (token: string | null) => apifoxToken.set(token))
@@ -671,19 +792,41 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return { ...detail, card }
   })
   handle(Channels.multicaFindByTapd, (tapdKey: string) => multica.findByTapd(tapdKey))
-  handle(Channels.multicaDispatch, async (req: MulticaDispatchRequest) => {
+  const pendingMulticaDispatch = new Set<string>()
+  const dispatchToMultica = async (req: MulticaDispatchRequest) => {
     await registry.current().catch(() => null)
     const { item, description } = await tapd.detail(req.tapdKey)
     const finalDesc = req.description !== undefined ? req.description : description
     const tapdPrefs = prefs.get().tapd
     const tapdRepoId = item.iterationId ? tapdPrefs?.iterationRepos?.[item.iterationId] : tapdPrefs?.itemRepos?.[item.key]
-    const repoId = (req.projectId ? (await multica.project(req.projectId))?.repoId : null) ?? tapdRepoId
+    const mappedRepoId = req.issueId
+      ? req.worktree && await multica.localIssueRepo(req.issueId)
+      : req.projectId ? (await multica.project(req.projectId))?.repoId : null
+    const repoId = mappedRepoId ?? tapdRepoId
     const repo = repoId ? registry.cachedProjects().find((p) => p.id === repoId) : undefined
     const workingPath = repo?.available ? await repoPath(repo.id) : null
     const branch = workingPath ? await git.status(workingPath).then((item) => item.branch).catch(() => null) : null
     const aligned = await align.forDispatch(req.tapdKey, req.align)
+    if (req.worktree && (!mappedRepoId || !repo?.available || (req.issueId && req.worktree.mode !== 'worktree'))) {
+      throw new AppError('MULTICA_WORKTREE_REPO', '请选择关联了可用本地仓库的 Multica 项目或任务')
+    }
+    let worktreeNote
+    if (req.worktree?.mode === 'worktree' && repo) {
+      // Selecting an existing worktree adds a verified note only; do not create or change a binding.
+      worktreeNote = await terminalTargets.prepare(repo, req.worktree, null)
+    } else if (req.worktree && repo) {
+      const existing = await multica.findByTapd(req.tapdKey)
+      if (existing) throw new AppError('MULTICA_ALREADY_DISPATCHED', `已经派过单：${existing.identifier}`)
+      const key = multicaWorktreeKey(req.tapdKey)
+      const prepared = terminalTargets.binding(key)
+      if (prepared && req.worktree.mode === 'create' &&
+        (!dirsMatch(prepared.cwd, req.worktree.cwd) || prepared.branch !== req.worktree.branch.trim())) {
+        throw new AppError('MULTICA_WORKTREE_EXISTS', '已为此任务准备工作树，请刷新后复用')
+      }
+      worktreeNote = await terminalTargets.prepare(repo, prepared ? { mode: 'bound' } : req.worktree, null, key)
+    }
     let body = appendAlign(
-      dispatchDescription({ repoPath: workingPath, branch, kind: item.kind, url: item.url, body: finalDesc }),
+      dispatchDescription({ repoPath: workingPath, branch, branchNote: req.branchNote, worktreeNote, kind: item.kind, url: item.url, body: finalDesc }),
       aligned.designs,
       aligned.contracts
     )
@@ -699,6 +842,15 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const result = await multica.dispatch(req, body)
     if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
     return result
+  }
+  handle(Channels.multicaDispatch, async (req: MulticaDispatchRequest) => {
+    if (pendingMulticaDispatch.has(req.tapdKey)) throw new AppError('MULTICA_DISPATCH_PENDING', '此任务正在派单，请稍等')
+    pendingMulticaDispatch.add(req.tapdKey)
+    try {
+      return await dispatchToMultica(req)
+    } finally {
+      pendingMulticaDispatch.delete(req.tapdKey)
+    }
   })
   handle(Channels.multicaComment, async (id: string, text: string, pageUrl?: string) => {
     if (!text.trim()) throw new AppError('INVALID_COMMENT', '评论不能为空')
@@ -1083,7 +1235,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   runner.on('output', (event) => send(Events.runnerOutput, event))
   runner.on('exit', (event) => send(Events.runnerExit, event))
 
-  const shells = new ShellHost(services)
   handle(
     Channels.shellOpen,
     (projectId: string | null, cols: number, rows: number, kind?: 'powershell' | 'bash' | 'cmd', options?: ShellOpenOptions) =>

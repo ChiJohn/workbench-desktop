@@ -81,6 +81,47 @@ describe('GitService', () => {
     expect(tip).not.toBe(mainTip)
   })
 
+  it('creates a project worktree outside the checkout and removes it without deleting its branch', async () => {
+    const repo = join(root, 'repo')
+    const cwd = join(root, '项目工作树')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    await expect(git.createProjectWorktree(repo, { cwd: join(repo, 'nested'), branch: 'nested', baseRef: 'refs/heads/main' }))
+      .rejects.toThrow('不能位于')
+    await git.createProjectWorktree(repo, { cwd, branch: 'project/feature', baseRef: 'refs/heads/main' })
+    expect(await git.status(cwd)).toMatchObject({ branch: 'project/feature' })
+    await git.removeProjectWorktree(repo, cwd, [repo])
+    expect(existsSync(cwd)).toBe(false)
+    expect((await git.branches(repo)).local).toContain('project/feature')
+  })
+
+  it('refuses removal of registered directories and worktrees with local files', async () => {
+    const repo = join(root, 'repo')
+    const cwd = join(root, 'linked')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    sh(repo, 'worktree', 'add', '-b', 'feature', cwd)
+    await expect(git.removeProjectWorktree(repo, repo, [])).rejects.toThrow('主工作树')
+    await expect(git.removeProjectWorktree(repo, cwd, [cwd])).rejects.toThrow('正在使用')
+    writeFileSync(join(cwd, 'local.txt'), 'unsaved')
+    await expect(git.removeProjectWorktree(repo, cwd, [])).rejects.toThrow('本地改动')
+    expect(existsSync(join(cwd, 'local.txt'))).toBe(true)
+  })
+
+  it('does not open a foreign directory or remove ignored local data', async () => {
+    const repo = join(root, 'repo')
+    const cwd = join(root, 'linked')
+    const foreign = join(root, 'foreign')
+    initRepo(repo)
+    initRepo(foreign)
+    commit(repo, '.gitignore', 'local.env')
+    sh(repo, 'worktree', 'add', '-b', 'feature', cwd)
+    writeFileSync(join(cwd, 'local.env'), 'local configuration')
+    await expect(git.requireWorktree(repo, foreign)).rejects.toThrow('不属于此项目')
+    await expect(git.removeProjectWorktree(repo, cwd, [])).rejects.toThrow('含忽略项')
+    expect(existsSync(join(cwd, 'local.env'))).toBe(true)
+  })
+
   it('lists remote branches and checks one out as a local tracking branch', async () => {
     const remote = join(root, 'remote.git')
     sh(root, 'init', '-q', '--bare', '-b', 'main', remote)

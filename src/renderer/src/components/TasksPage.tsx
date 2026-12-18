@@ -376,7 +376,9 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
                         {item.title}
                       </span>
                       <span className={`task-status st-${statusTone(item.statusLabel)}`}>{item.statusLabel}</span>
-                      <span className="muted mono task-time">{item.modified.slice(5, 16)}</span>
+                      <span className="muted mono task-time" title={item.created ? `创建时间：${item.created}` : '创建时间未知'}>
+                        {item.created?.slice(5, 16) || '—'}
+                      </span>
                     </div>
                   ))}
               </section>

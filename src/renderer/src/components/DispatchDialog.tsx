@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { DEFAULT_MULTICA_WEB_URL } from '../../../shared/multicaWeb'
-import type { MulticaLocalCatalog, Prefs, TapdItem } from '../../../shared/types'
+import { multicaWorktreeKey } from '../../../shared/aiTerminal'
+import type { MulticaDispatchRequest, MulticaLocalCatalog, Prefs, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshMultica, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
+import { qk, refreshMultica, useMulticaWebIssues, useOpenMulticaIssue, useTerminalBinding, useWorktrees } from '../queries'
 import { toast } from '../stores/toast'
 import { FilterSelect } from './FilterSelect'
+import { ExistingTarget, NewTarget, newWorktreeSelection, type TerminalTargetDraft } from './TerminalTargetFields'
 
 const DEFAULT_AGENT = '前端开发'
 
@@ -34,8 +36,39 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
   const [skipDesigns, setSkipDesigns] = useState<string[]>([])
   const [skipApis, setSkipApis] = useState<string[]>([])
   const [issueId, setIssueId] = useState('')
+  const [branchNote, setBranchNote] = useState('')
+  const [worktreeMode, setWorktreeMode] = useState<'none' | 'worktree' | 'create'>('none')
+  const [worktreeDraft, setWorktreeDraft] = useState<TerminalTargetDraft>({})
+  const branchListId = useId()
   const issues = useMulticaWebIssues(DEFAULT_MULTICA_WEB_URL)
   const existing = (issues.data ?? []).filter((issue) => issue.status !== 'done' && issue.status !== 'cancelled' && !issue.tapdKey)
+  const mappedRepoId = projects.find((project) => project.id === projectId)?.repoId
+  const targetRepoId = issueId ? existing.find((issue) => issue.id === issueId)?.repoId : mappedRepoId
+  const branchRepoId = targetRepoId ?? (issueId ? null : repoId)
+  const worktrees = useWorktrees(branchRepoId ?? null, true)
+  const branches = [...new Set((worktrees.data ?? []).flatMap((tree) => tree.branch ? [tree.branch] : []))]
+  const worktreeKey = multicaWorktreeKey(item.key)
+  const wantsWorktree = Boolean(targetRepoId) && worktreeMode !== 'none'
+  const creatingWorktree = wantsWorktree && worktreeMode === 'create'
+  const binding = useTerminalBinding(creatingWorktree ? worktreeKey : undefined)
+  const targetKey = creatingWorktree ? worktreeKey : undefined
+  const targets = useQuery({
+    queryKey: qk.terminalTargets(targetRepoId ?? '', targetKey),
+    queryFn: () => unwrap(api.tapd.terminalTargets(targetRepoId!, targetKey)),
+    enabled: wantsWorktree && (!creatingWorktree || (binding.isSuccess && !binding.data)),
+    retry: false
+  })
+  const plan = targets.data?.creation
+  const newBranch = worktreeDraft.branch ?? plan?.branch ?? ''
+  const baseRef = worktreeDraft.baseRef ?? plan?.suggestedBase ?? ''
+  let worktree: MulticaDispatchRequest['worktree']
+  const picked = targets.data?.worktrees.find((tree) => tree.cwd === worktreeDraft.pickedPath)
+  if (wantsWorktree && worktreeMode === 'worktree' && picked && targets.isSuccess) {
+    worktree = { mode: 'worktree', cwd: picked.cwd, branch: picked.branch, detachedHead: picked.detachedHead }
+  } else if (creatingWorktree && binding.isSuccess) {
+    if (binding.data?.projectId === mappedRepoId) worktree = { mode: 'bound' }
+    else if (!binding.data) worktree = newWorktreeSelection(plan, newBranch, baseRef, worktreeDraft.checkoutExisting)
+  }
   const align = useQuery({ queryKey: qk.align(item.key), queryFn: () => unwrap(api.align.list(item.key)) })
   const designs = align.data?.designs ?? []
   const apis = align.data?.apis ?? []
@@ -47,6 +80,7 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
   }
 
   const submit = async () => {
+    if (busy || (wantsWorktree && !worktree)) return
     setBusy(true)
     try {
       const r = await unwrap(
@@ -54,6 +88,8 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
           tapdKey: item.key,
           title: title.trim(),
           description,
+          branchNote: branchNote.trim() || undefined,
+          worktree,
           projectId: issueId ? null : projectId || null,
           agentId: issueId ? null : agentId || null,
           issueId: issueId || null,
@@ -69,6 +105,12 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
       openIssue(r.issue.identifier, r.issue.url)
     } catch (e) {
       toast.error(e, '派单失败')
+      if (creatingWorktree) await binding.refetch()
+      if (worktree?.mode === 'worktree') {
+        const latest = await targets.refetch()
+        if (latest.isSuccess && !latest.data.worktrees.some((tree) => tree.cwd === worktree.cwd &&
+          tree.branch === worktree.branch && tree.detachedHead === worktree.detachedHead)) setWorktreeDraft({})
+      }
       setBusy(false)
     }
   }
@@ -87,7 +129,8 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
               label: `${issue.identifier} ${issue.title}`,
               keywords: `${issue.identifier} ${issue.title} ${issue.projectTitle ?? ''}`
             }))}
-            onChange={setIssueId}
+            disabled={busy}
+            onChange={(id) => { setIssueId(id); setBranchNote(''); setWorktreeMode('none'); setWorktreeDraft({}) }}
           />
           <small className="hint">留空会新建。已经关联过 TAPD 的任务不会出现在这里。</small>
           {issues.isPending && <small className="hint">正在读取本机任务…</small>}
@@ -116,7 +159,8 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
                 value={projectId}
                 emptyLabel="不归属项目"
                 options={projects.map((p) => ({ value: p.id, label: p.title }))}
-                onChange={setProjectId}
+                disabled={busy}
+                onChange={(id) => { setProjectId(id); setBranchNote(''); setWorktreeMode('none'); setWorktreeDraft({}) }}
               />
               {!projectId && <small className="warn-text">不归属项目时，智能体拿不到项目上下文（仓库目录等）</small>}
             </label>
@@ -137,6 +181,62 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
           </>
         )}
         {issueId && <p className="hint">不会改这张单的项目和指派，只补上 TAPD 关联和评论。</p>}
+        {targetRepoId && (
+          <label>
+            <span>工作树备注</span>
+            <select value={worktreeMode} disabled={busy} onChange={(e) => {
+              const mode = e.target.value
+              setWorktreeMode(mode === 'worktree' || mode === 'create' ? mode : 'none')
+              setWorktreeDraft({})
+            }}>
+              <option value="none">不指定工作树</option>
+              <option value="worktree">选择已有工作树</option>
+              {!issueId && <option value="create">新建本地工作树</option>}
+            </select>
+          </label>
+        )}
+        {wantsWorktree && (
+          <small className="hint">路径和分支只写入{issueId ? '已有任务的评论' : '新任务描述'}，不会改变 Multica 实际运行目录。</small>
+        )}
+        {wantsWorktree && worktreeMode === 'worktree' && (
+          <>
+            {targets.isPending && <small className="hint">读取已有工作树…</small>}
+            {targets.isError && <p className="error-text">{targets.error.message} <button type="button" className="btn btn-small" onClick={() => void targets.refetch()}>刷新</button></p>}
+            {targets.isSuccess && (targets.data.worktrees.length > 0
+              ? <ExistingTarget worktrees={targets.data.worktrees} value={worktreeDraft.pickedPath ?? ''} disabled={busy}
+                  onChange={(pickedPath) => setWorktreeDraft({ pickedPath })} />
+              : <p className="hint">没有可用工作树。</p>)}
+          </>
+        )}
+        {creatingWorktree && (
+          <>
+            {(binding.isPending || (!binding.data && binding.isSuccess && targets.isPending)) && <small className="hint">读取工作树设置…</small>}
+            {binding.isError && <p className="error-text">{binding.error.message} <button type="button" className="btn btn-small" onClick={() => void binding.refetch()}>重试</button></p>}
+            {targets.isError && !binding.data && <p className="error-text">{targets.error.message} <button type="button" className="btn btn-small" onClick={() => void targets.refetch()}>刷新</button></p>}
+            {binding.data && (binding.data.projectId === mappedRepoId
+              ? <small className="hint" style={{ overflowWrap: 'anywhere' }}>将复用已准备的工作树：{binding.data.branch} · {binding.data.cwd}</small>
+              : <p className="error-text">此任务已在其他仓库准备工作树。请选择原项目，或取消发送工作树备注。</p>)}
+            {!binding.data && plan && plan.baseRefs.length > 0 && (
+              <NewTarget plan={plan} branch={newBranch} baseRef={baseRef} checkoutExisting={worktreeDraft.checkoutExisting} busy={busy} onChange={(patch) => setWorktreeDraft((prev) => ({ ...prev, ...patch }))} />
+            )}
+            {targets.isSuccess && !binding.data && !plan?.baseRefs.length && <p className="hint">找不到可用的基分支。</p>}
+          </>
+        )}
+        {!wantsWorktree && <label>
+          <span>分支备注（可选）</span>
+          <input
+            list={branches.length ? branchListId : undefined}
+            value={branchNote}
+            disabled={busy}
+            maxLength={255}
+            placeholder={branches.length ? '选择已有 worktree 分支，或手动输入' : '例如 feature/order-export'}
+            onChange={(e) => setBranchNote(e.target.value)}
+          />
+          <datalist id={branchListId}>
+            {branches.map((branch) => <option key={branch} value={branch} />)}
+          </datalist>
+          <small className="hint">仅写入{issueId ? '已有任务的评论' : '新任务描述'}，不会切换分支或工作树。</small>
+        </label>}
         {align.isPending && <p className="hint">正在读取设计稿和接口…</p>}
         {align.isError && <p className="error-text">设计与接口没读到：{align.error.message}</p>}
         {(designs.length > 0 || apis.length > 0) && (
@@ -168,7 +268,7 @@ export function DispatchDialog({ item, initialDescription, repoId, catalog, pref
           </details>
         )}
         <div className="button-row">
-          <button autoFocus className="btn btn-primary" disabled={busy || align.isPending || (!issueId && !title.trim())} onClick={submit}>
+          <button autoFocus className="btn btn-primary" disabled={busy || align.isPending || (!issueId && !title.trim()) || (wantsWorktree && !worktree)} onClick={submit}>
             {busy ? '派单中…' : issueId ? '挂到这张单' : '确认派单'}
           </button>
           <button className="btn btn-ghost" disabled={busy} onClick={onClose}>

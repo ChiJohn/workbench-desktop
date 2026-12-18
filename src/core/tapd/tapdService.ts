@@ -115,7 +115,9 @@ export class TapdService {
         return { error: { workspaceId: ws.id, workspaceName: ws.name, message: toErrorInfo(e).message } }
       }
     })
-    const items = results.flatMap((r) => r.items ?? []).sort((a, b) => b.modified.localeCompare(a.modified))
+    const items = results.flatMap((r) => r.items ?? []).sort(
+      (a, b) => (b.created ?? '').localeCompare(a.created ?? '') || a.id.localeCompare(b.id) || a.key.localeCompare(b.key)
+    )
     this.items = new Map(items.map((i) => [i.key, i]))
     return {
       user,
@@ -274,7 +276,7 @@ export class TapdService {
     const meta = await this.workspaceMeta(ws.id)
     const fetchKind = async (kind: TapdKind) => {
       const e = ENTITY[kind]
-      const rows = await this.client.listAll(e.path, { workspace_id: ws.id, [e.ownerParam]: nick, fields: e.fields }, e.entity)
+      const rows = await this.client.listAll(e.path, { workspace_id: ws.id, [e.ownerParam]: nick, fields: `${e.fields},created` }, e.entity)
       return rows
         .map((r): Raw => ({ ...r, workspace_id: r.workspace_id ?? ws.id }))
         .filter((r) => hasOwner(r[e.ownerField], nick))

@@ -26,6 +26,10 @@ const api: WorkbenchApi = {
     createBranch: (id, branch, startPoint) => invoke(Channels.gitCreateBranch, id, branch, startPoint),
     merge: (id, source, target) => invoke(Channels.gitMerge, id, source, target),
     worktrees: (id) => invoke(Channels.gitWorktrees, id),
+    worktreeOverview: (id) => invoke(Channels.gitWorktreeOverview, id),
+    createWorktree: (id, input) => invoke(Channels.gitCreateWorktree, id, input),
+    removeWorktree: (id, cwd) => invoke(Channels.gitRemoveWorktree, id, cwd),
+    openWorktree: (id, cwd) => invoke(Channels.gitOpenWorktree, id, cwd),
     changes: (id) => invoke(Channels.gitChanges, id),
     diff: (id, path) => invoke(Channels.gitDiff, id, path),
     commit: (id, files, message) => invoke(Channels.gitCommit, id, files, message),
@@ -92,7 +96,10 @@ const api: WorkbenchApi = {
     transitionBatch: (keys, label, comment) => invoke(Channels.tapdTransitionBatch, keys, label, comment),
     createCard: (key, projectId) => invoke(Channels.tapdCreateCard, key, projectId),
     openCard: (relPath) => invoke(Channels.tapdOpenCard, relPath),
-    dispatchTerminal: (req) => invoke(Channels.tapdDispatchTerminal, req)
+    dispatchTerminal: (req) => invoke(Channels.tapdDispatchTerminal, req),
+    terminalBinding: (key) => invoke(Channels.tapdTerminalBinding, key),
+    terminalTargets: (id, key) => invoke(Channels.tapdTerminalTargets, id, key),
+    terminalGitView: (key) => invoke(Channels.tapdTerminalGitView, key)
   },
   apifox: {
     status: () => invoke(Channels.apifoxStatus),

@@ -6,13 +6,14 @@ import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
 import { ApiError, api, unwrap } from '../api'
 import { statusTone } from '../format'
-import { qk, noteLinkedClose, refreshTapdBoard, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaLocalCatalog, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail } from '../queries'
+import { qk, noteLinkedClose, refreshTapdBoard, refreshWorktreeView, useCnbStatus, useCnbSummary, useMulticaByTapd, useMulticaLocalCatalog, useOpenMulticaIssue, useSavePrefs, useStatusAll, useTapdDetail, useTerminalBinding } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { AlignSection } from './AlignSection'
 import { ISSUE_STATUS_LABELS } from './AgentsPage'
 import { DispatchDialog } from './DispatchDialog'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
+import { terminalTargetRevision } from './TerminalTargetFields'
 import { CnbBadge } from './CnbCard'
 import { KIND_LABELS, RepoSelect } from './TasksPage'
 
@@ -170,12 +171,14 @@ function DispatchButton({
 export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
   const qc = useQueryClient()
   const detail = useTapdDetail(itemKey)
+  const terminalBinding = useTerminalBinding(itemKey).data
   const savePrefs = useSavePrefs()
   const focusProject = useUi((s) => s.focusProject)
   const setTaskKey = useUi((s) => s.setTaskKey)
   const [confirming, setConfirming] = useState<TapdTransition | null>(null)
   const [remark, setRemark] = useState('')
   const [terminalDispatchOpen, setTerminalDispatchOpen] = useState(false)
+  const [openingGit, setOpeningGit] = useState(false)
   const [busy, setBusy] = useState(false)
   const git = useStatusAll(projects.length > 0)
   const cnbStatus = useCnbStatus()
@@ -226,6 +229,20 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
       await unwrap(api.tapd.openCard(card))
     } catch (e) {
       toast.error(e, '打开任务卡失败')
+    }
+  }
+
+  const viewTerminalWorktree = async () => {
+    setOpeningGit(true)
+    try {
+      const { projectId, prefs: next } = await unwrap(api.tapd.terminalGitView(item.key))
+      qc.setQueryData(qk.prefs, next)
+      await refreshWorktreeView(qc, projectId)
+      focusProject(projectId)
+    } catch (e) {
+      toast.error(e, '无法在 Git 中查看任务目录')
+    } finally {
+      setOpeningGit(false)
     }
   }
 
@@ -341,15 +358,26 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
         <DispatchButton item={item} description={description} repoId={repoId} prefs={prefs} />
         <button
           className="btn btn-primary"
-          disabled={projects.filter((p) => p.available).length === 0}
+          disabled={!terminalBinding && !projects.some((p) => p.available)}
           title="在底部终端拉起 Claude / Codex / cursor-agent 处理该任务"
           onClick={() => setTerminalDispatchOpen(true)}
         >
-          派给终端 AI
+          {terminalBinding ? '继续终端任务' : '派给终端 AI'}
         </button>
+        {terminalBinding && (
+          <button className="btn" type="button" disabled={openingGit} onClick={() => void viewTerminalWorktree()}>
+            {openingGit ? '正在打开 Git…' : '在 Git 中查看'}
+          </button>
+        )}
       </div>
+      {terminalBinding && (
+        <p className="hint" style={{ overflowWrap: 'anywhere' }}>
+          终端执行目录：{terminalTargetRevision(terminalBinding)} · {terminalBinding.cwd}
+        </p>
+      )}
       {terminalDispatchOpen && (
         <TerminalDispatchDialog
+          key={item.key}
           tapdKey={item.key}
           initialTitle={item.title}
           initialDescription={description}

@@ -70,11 +70,15 @@ import type {
   TapdTransitionResult,
   TerminalDispatchRequest,
   TerminalDispatchResult,
+  TerminalTaskBinding,
+  TerminalTargetOptions,
   AlignState,
   VaultInitResult,
   WorktreeChange,
   GitStashEntry,
   GitWorktree,
+  ProjectWorktreeCreate,
+  ProjectWorktreeOverview,
   HistoryPage,
   HistoryQuery,
   HistoryRefs,
@@ -98,6 +102,10 @@ export const Channels = {
   gitCreateBranch: 'git.createBranch',
   gitMerge: 'git.merge',
   gitWorktrees: 'git.worktrees',
+  gitWorktreeOverview: 'git.worktreeOverview',
+  gitCreateWorktree: 'git.createWorktree',
+  gitRemoveWorktree: 'git.removeWorktree',
+  gitOpenWorktree: 'git.openWorktree',
   runnerScripts: 'runner.scripts',
   runnerStart: 'runner.start',
   runnerStop: 'runner.stop',
@@ -127,6 +135,9 @@ export const Channels = {
   tapdCreateCard: 'tapd.createCard',
   tapdOpenCard: 'tapd.openCard',
   tapdDispatchTerminal: 'tapd.dispatchTerminal',
+  tapdTerminalBinding: 'tapd.terminalBinding',
+  tapdTerminalTargets: 'tapd.terminalTargets',
+  tapdTerminalGitView: 'tapd.terminalGitView',
   apifoxStatus: 'apifox.status',
   apifoxSetToken: 'apifox.setToken',
   cnbStatus: 'cnb.status',
@@ -284,6 +295,10 @@ export interface WorkbenchApi {
     /** 把 source 合并到本地分支 target。冲突时取消，不强制覆盖 */
     merge(projectId: string, source: string, target: string): Promise<Result<null>>
     worktrees(projectId: string): Promise<Result<GitWorktree[]>>
+    worktreeOverview(projectId: string): Promise<Result<ProjectWorktreeOverview>>
+    createWorktree(projectId: string, input: ProjectWorktreeCreate): Promise<Result<null>>
+    removeWorktree(projectId: string, cwd: string): Promise<Result<null>>
+    openWorktree(projectId: string, cwd: string): Promise<Result<null>>
     changes(projectId: string): Promise<Result<WorktreeChange[]>>
     diff(projectId: string, path: string): Promise<Result<string>>
     commit(projectId: string, files: string[], message: string): Promise<Result<string>>
@@ -365,6 +380,9 @@ export interface WorkbenchApi {
     createCard(key: string, projectId: string): Promise<Result<string>>
     openCard(relPath: string): Promise<Result<null>>
     dispatchTerminal(req: TerminalDispatchRequest): Promise<Result<TerminalDispatchResult>>
+    terminalBinding(tapdKey: string): Promise<Result<TerminalTaskBinding | null>>
+    terminalTargets(projectId: string, tapdKey?: string): Promise<Result<TerminalTargetOptions>>
+    terminalGitView(tapdKey: string): Promise<Result<{ projectId: string; prefs: Prefs }>>
   }
   apifox: {
     status(): Promise<Result<TapdStatus>>

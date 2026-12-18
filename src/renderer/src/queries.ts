@@ -27,6 +27,8 @@ export const qk = {
   align: (key: string) => ['align', key] as const,
   tapdBoard: ['tapdBoard'] as const,
   tapdDetail: (key: string) => ['tapdDetail', key] as const,
+  terminalBinding: (key: string) => ['terminalBinding', key] as const,
+  terminalTargets: (id: string, key?: string) => ['terminalTargets', id, key ?? ''] as const,
   multica: ['multica'] as const,
   multicaWeb: ['multicaWeb'] as const,
   multicaLocal: ['multicaLocal'] as const,
@@ -47,6 +49,15 @@ export function useMulticaOverview() {
     refetchInterval: 60_000,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    retry: false
+  })
+}
+
+export function useTerminalBinding(key?: string) {
+  return useQuery({
+    queryKey: qk.terminalBinding(key ?? ''),
+    queryFn: () => unwrap(api.tapd.terminalBinding(key as string)),
+    enabled: Boolean(key),
     retry: false
   })
 }
@@ -290,8 +301,13 @@ export function useWorktrees(id: string | null, enabled: boolean) {
 export async function selectWorktree(qc: QueryClient, projectId: string, path: string | null): Promise<void> {
   const prefs = await unwrap(api.settings.set({ repos: { [projectId]: { worktreePath: path ?? '' } } }))
   qc.setQueryData(qk.prefs, prefs)
+  await refreshWorktreeView(qc, projectId)
+}
+
+export async function refreshWorktreeView(qc: QueryClient, projectId: string): Promise<void> {
   await refreshStatus(qc, projectId)
   await Promise.all([
+    qc.invalidateQueries({ queryKey: ['terminalTargets', projectId] }),
     qc.invalidateQueries({ queryKey: qk.branches(projectId) }),
     qc.invalidateQueries({ queryKey: qk.gitChanges(projectId) }),
     qc.invalidateQueries({ queryKey: qk.gitStashes(projectId) }),

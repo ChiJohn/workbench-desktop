@@ -1,5 +1,5 @@
-import { readFile, rm } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { lstat, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type {
   BranchList,
   CommitFileChange,
@@ -7,6 +7,7 @@ import type {
   HistoryPage,
   HistoryQuery,
   HistoryRefs,
+  ProjectWorktreeCreate,
   RepoStatus,
   WorktreeChange
 } from '../../shared/types'
@@ -173,6 +174,86 @@ export class GitService {
   async worktrees(repoPath: string): Promise<GitWorktree[]> {
     const out = await this.run(repoPath, ['worktree', 'list', '--porcelain'], QUICK_TIMEOUT)
     return parseWorktreeList(out)
+  }
+
+  private async worktreeDirectory(path: string): Promise<string> {
+    return realpath(path).catch(() => resolve(path))
+  }
+
+  async requireWorktree(repoPath: string, cwd: string): Promise<string> {
+    if (!isAbsolute(cwd)) throw new AppError('WORKTREE_MISSING', '请选择项目中的工作树')
+    const target = await realpath(cwd).catch(() => null)
+    if (target) {
+      for (const tree of await this.worktrees(repoPath)) {
+        if (!relative(await this.worktreeDirectory(tree.path), target)) {
+          if (!relative(await realpath(await this.commonDir(repoPath)), await realpath(await this.commonDir(target)))) return target
+          break
+        }
+      }
+    }
+    throw new AppError('WORKTREE_MISSING', '工作树目录已失效或不属于此项目，请刷新')
+  }
+
+  async createProjectWorktree(repoPath: string, input: ProjectWorktreeCreate): Promise<void> {
+    const path = input.cwd.trim()
+    if (!isAbsolute(path) || /[\x00-\x1f]/.test(path) || path.endsWith(sep)) {
+      throw new AppError('WORKTREE_PATH', '请输入新工作树的绝对路径')
+    }
+    const full = resolve(path)
+    const parent = await realpath(dirname(full)).catch(() => null)
+    if (!parent || !(await stat(parent)).isDirectory()) throw new AppError('WORKTREE_PATH', '请选择已存在的父目录')
+    const cwd = join(parent, basename(full))
+    for (const tree of await this.worktrees(repoPath)) {
+      const location = await this.worktreeDirectory(tree.path)
+      const inside = relative(location, cwd)
+      if (!inside || (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
+        throw new AppError('WORKTREE_PATH', '新目录不能位于此仓库的已有工作树内')
+      }
+    }
+    const exists = await lstat(cwd).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false
+      throw error
+    })
+    if (exists) throw new AppError('WORKTREE_PATH', '目标目录已存在，请使用一个新目录')
+    await this.addWorktree(repoPath, cwd, input.branch.trim(), input.baseRef, input.checkoutExisting)
+  }
+
+  async removeProjectWorktree(repoPath: string, cwd: string, protectedPaths: string[]): Promise<void> {
+    const target = await this.requireWorktree(repoPath, cwd)
+    const [main] = await this.worktrees(repoPath)
+    if (!main || !relative(await this.worktreeDirectory(main.path), target)) {
+      throw new AppError('MAIN_WORKTREE', '不能移除主工作树')
+    }
+    for (const path of protectedPaths) {
+      const inside = relative(target, await this.worktreeDirectory(path))
+      if (!inside || (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
+        throw new AppError('WORKTREE_IN_USE', '有项目、任务或终端正在使用此目录，不能移除')
+      }
+    }
+    const status = await this.status(target)
+    if (!status.branch) throw new AppError('DETACHED_WORKTREE', '请先为分离 HEAD 保存本地分支，再移除此工作树')
+    const changes = await this.run(target, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], QUICK_TIMEOUT)
+    if (changes.trim()) throw new AppError('DIRTY_WORKTREE', '工作树含有本地改动或未跟踪文件（含忽略项），不能移除')
+    await this.run(repoPath, ['worktree', 'remove', '--', target], SWITCH_TIMEOUT)
+  }
+
+  async addWorktree(repoPath: string, cwd: string, branch: string, baseRef: string, checkoutExisting = false): Promise<void> {
+    assertBranchName(branch)
+    await this.run(repoPath, ['check-ref-format', `refs/heads/${branch}`], QUICK_TIMEOUT)
+    if (checkoutExisting) {
+      if (baseRef !== `refs/heads/${branch}` || !(await this.refExists(repoPath, baseRef))) {
+        throw new AppError('INVALID_REF', '请选择一个已有的本地分支')
+      }
+      await this.run(repoPath, ['worktree', 'add', '--no-guess-remote', '--', cwd, branch], SWITCH_TIMEOUT)
+      return
+    }
+    if (!/^refs\/(?:heads|remotes)\/.+/.test(baseRef)) throw new AppError('INVALID_REF', '请选择一个已有的基分支')
+    if (await this.refExists(repoPath, `refs/heads/${branch}`)) {
+      throw new AppError('BRANCH_EXISTS', `分支「${branch}」已存在，请换个分支名或使用已有工作树`)
+    }
+    const ref = assertRev(baseRef)
+    const head = (await this.run(repoPath, ['show-ref', '--verify', '--hash', ref], QUICK_TIMEOUT)).trim()
+    await this.run(repoPath, ['worktree', 'add', '--no-track', '-b', branch, '--', cwd, head], SWITCH_TIMEOUT)
   }
 
   async fetch(repoPath: string): Promise<void> {
@@ -413,6 +494,10 @@ export class GitService {
 
   async toplevel(repoPath: string): Promise<string> {
     return (await this.run(repoPath, ['rev-parse', '--show-toplevel'], QUICK_TIMEOUT)).trim()
+  }
+
+  async commonDir(repoPath: string): Promise<string> {
+    return (await this.run(repoPath, ['rev-parse', '--path-format=absolute', '--git-common-dir'], QUICK_TIMEOUT)).trim()
   }
 
   /** 查看某条引用的提交，不切换工作区。子目录下只包含碰到该目录的提交。 */

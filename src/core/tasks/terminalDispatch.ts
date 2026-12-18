@@ -25,6 +25,7 @@ export interface UpsertVaultTaskCardInput {
   uaContext?: string | null
   knowledgeContext?: string | null
   branch?: string | null
+  recordDispatch?: boolean
   now?: Date
 }
 
@@ -126,7 +127,7 @@ project: ${folderName}
 repo: ${project.repoPath}
 type: task
 priority: P2
-status: doing
+status: ${input.recordDispatch === false ? 'todo' : 'doing'}
 source: workbench-todo
 created: ${ts}
 updated: ${ts}
@@ -156,7 +157,7 @@ ${description.trim() || '（无详细描述）'}
 
 ## 执行记录
 
-- ${ts}：从工作台待办生成并派给终端 AI（${writerLabel}）。
+${input.recordDispatch === false ? '' : `- ${ts}：从工作台待办生成并派给终端 AI（${writerLabel}）。`}
 
 ## 结果
 
@@ -167,7 +168,7 @@ ${description.trim() || '（无详细描述）'}
 
   const cardFullPath = resolve(vaultPath, ...cardRel.split('/'))
   let md = await readFile(cardFullPath, 'utf8')
-  md = setFrontmatter(md, 'status', 'doing')
+  if (input.recordDispatch !== false) md = setFrontmatter(md, 'status', 'doing')
   md = setFrontmatter(md, 'updated', ts)
   if (description.trim()) {
     md = writeSection(md, '描述', () => description.trim())
@@ -186,7 +187,7 @@ ${description.trim() || '（无详细描述）'}
     md = writeSection(md, '约定', () => '待填写。')
   }
 
-  if (tapdItem) {
+  if (tapdItem && input.recordDispatch !== false) {
     const where = input.branch ? `，分支 ${input.branch}` : ''
     md = appendToSection(md, '执行记录', `- ${ts}：派给终端 AI（${writerLabel}）处理${where}。`)
   }
@@ -195,14 +196,27 @@ ${description.trim() || '（无详细描述）'}
   return { cardRel, cardFullPath }
 }
 
+export async function recordTerminalDispatch(cardFullPath: string, writer: ReportWriter, revision: string | null): Promise<void> {
+  const ts = dateTime(new Date())
+  let md = await readFile(cardFullPath, 'utf8')
+  md = setFrontmatter(md, 'status', 'doing')
+  md = setFrontmatter(md, 'updated', ts)
+  const where = revision ? `，执行分支/版本 ${revision}` : ''
+  md = appendToSection(md, '执行记录', `- ${ts}：在终端发送 AI 启动命令（${WRITER_LABELS[writer] ?? writer}）${where}。`)
+  await writeFile(cardFullPath, md, 'utf8')
+}
+
 export function buildTerminalAiLaunchLine(opts: {
   writer: ReportWriter
   cardFullPath: string
   title: string
+  shell?: 'powershell' | 'posix'
 }): string {
   const normFile = opts.cardFullPath.replace(/\\/g, '/')
   const cleanTitle = opts.title.replace(/[\r\n"]+/g, ' ').trim()
   const prompt = `请先读取 Obsidian 任务卡 ${normFile}。先看「结果」「约定」和「派单上下文」（含知识库摘录），不要依赖你自己上次的会话。在此仓库完成代码实现与验证（不要直接 git push）。完成后把改动摘要追加到「## 执行记录」，把下次仍要遵守的规则补进「## 约定」并保留已有约定，把本次结论追加到「## 结果」：${cleanTitle}`
   const bin = opts.writer === 'codex' ? 'codex' : opts.writer === 'cursor' ? 'cursor-agent' : 'claude'
-  return `${bin} "${prompt}"`
+  const literal = prompt.replace(/[\x00-\x1f\x7f]/g, ' ')
+  if (opts.shell === 'posix') return `${bin} '${literal.replace(/'/g, `'"'"'`)}'`
+  return `${bin} "${literal.replace(/[`$"“”„‟]/g, (char) => '`' + char)}"`
 }

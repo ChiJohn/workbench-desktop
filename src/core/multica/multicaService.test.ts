@@ -188,6 +188,28 @@ describe('MulticaService dispatch', () => {
     expect(calls.at(-1)?.args).toEqual(expect.arrayContaining(['--metadata', 'tapd_key=story:9']))
   })
 
+  it('sends the chosen branch as a note and not as the current checkout branch', () => {
+    const body = dispatchDescription({
+      repoPath: 'D:\\r', branch: 'main', branchNote: '  release/next  ', kind: 'bug', url: 'u', body: '正文'
+    })
+    expect(body).toContain('## 分支备注\n\n`release/next`')
+    expect(body).toContain('不会更改 Multica 的执行目录或工作树')
+    expect(body).not.toContain('`main`')
+    expect(dispatchDescription({ repoPath: null, branch: 'main', branchNote: ' ', kind: 'bug', url: 'u', body: '' }))
+      .toContain('## 分支\n\n`main`')
+  })
+
+  it('distinguishes a locally prepared worktree from the Multica runtime directory', () => {
+    const body = dispatchDescription({
+      repoPath: 'D:/repo', branch: 'main', branchNote: 'other', kind: 'bug', url: 'u', body: '正文',
+      worktreeNote: { cwd: 'D:/task-worktrees/123', branch: 'task/multica-123' }
+    })
+    expect(body).toContain('`D:/task-worktrees/123`')
+    expect(body).toContain('`task/multica-123`')
+    expect(body).toContain('不会更改 Multica 的执行目录或工作树')
+    expect(body).not.toContain('`other`')
+  })
+
   it('creates the issue with project and agent, then writes tapd_key', async () => {
     const { s, calls } = service({
       ...baseRoutes(),
@@ -280,7 +302,10 @@ describe('MulticaService dispatch', () => {
       'issue metadata set': () => ({}),
       'issue comment add': () => ({})
     })
-    const r = await s.dispatch({ tapdKey: 'bug:1', title: '标题', projectId: null, agentId: null, issueId: 'i3' }, '描述内容')
+    const worktreeNote = { cwd: 'D:/linked-tree', branch: 'feature/already-checked-out' }
+    expect(await s.localIssueRepo('i3')).toBe(REPOS[0].id)
+    const body = dispatchDescription({ repoPath: null, kind: 'bug', url: 'u', body: '描述内容', worktreeNote })
+    const r = await s.dispatch({ tapdKey: 'bug:1', title: '标题', projectId: null, agentId: null, issueId: 'i3' }, body)
     expect(r.issue.identifier).toBe('JINB-3')
     expect(r.issue.tapdKey).toBe('bug:1')
     expect(r.warning).toBeUndefined()
@@ -297,7 +322,10 @@ describe('MulticaService dispatch', () => {
       '--type',
       'string'
     ])
-    expect(calls.find((call) => call.args[2] === 'add')?.body).toContain('描述内容')
+    const comment = calls.find((call) => call.args[2] === 'add')?.body
+    expect(comment).toContain('描述内容')
+    expect(comment).toContain('`D:/linked-tree`')
+    expect(comment).toContain('`feature/already-checked-out`')
   })
 
   it('refuses to attach an issue that already links another tapd item', async () => {

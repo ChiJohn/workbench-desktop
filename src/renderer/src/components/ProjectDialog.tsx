@@ -7,6 +7,7 @@ import { TYPE_ORDER } from '../format'
 import { qk } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
+import { ProjectWorktreeManager } from './ProjectWorktreeManager'
 
 function baseName(path: string): string {
   return path.split(/[/\\]/).filter(Boolean).pop() ?? ''
@@ -25,6 +26,7 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
   const key = !editor ? '' : editor.mode === 'add' ? 'add' : editor.id
 
   const [tab, setTab] = useState<'local' | 'clone'>('local')
+  const [editTab, setEditTab] = useState<'settings' | 'worktrees'>('settings')
   const [name, setName] = useState('')
   const [repoPath, setRepoPath] = useState('')
   const [type, setType] = useState<ProjectType>('other')
@@ -46,6 +48,7 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
   useEffect(() => {
     if (!key) return
     setTab('local')
+    setEditTab('settings')
     setUrl('')
     setCloning(false)
     setProgress(null)
@@ -167,12 +170,19 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
   }
 
   const showForm = editor.mode === 'edit' || tab === 'local' || locked
+  const showWorktrees = editor.mode === 'edit' && editTab === 'worktrees'
   const renamed = editor.mode === 'edit' && project && name.trim() !== project.name
 
   return (
     <div className="modal-mask">
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>{editor.mode === 'edit' ? '编辑项目' : '新增项目'}</h2>
+        {editor.mode === 'edit' && (
+          <div className="tabs">
+            <button type="button" className={`btn${!showWorktrees ? ' btn-primary' : ''}`} disabled={busy} onClick={() => setEditTab('settings')}>项目设置</button>
+            <button type="button" className={`btn${showWorktrees ? ' btn-primary' : ''}`} disabled={busy} onClick={() => setEditTab('worktrees')}>工作树</button>
+          </div>
+        )}
         {editor.mode === 'add' && !locked && (
           <div className="tabs">
             <button className={`btn${tab === 'local' ? ' btn-primary' : ''}`} type="button" onClick={() => setTab('local')}>
@@ -183,7 +193,7 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
             </button>
           </div>
         )}
-        {showForm ? (
+        {showWorktrees && project ? <ProjectWorktreeManager key={project.id} project={project} /> : showForm ? (
           <div className="form">
             <label>
               <span>目录</span>
@@ -249,7 +259,7 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
           </div>
         )}
         <div className="button-row">
-          {showForm ? (
+          {!showWorktrees && (showForm ? (
             <button className="btn btn-primary" type="button" disabled={busy || !name.trim() || !repoPath.trim()} onClick={() => void save()}>
               {busy ? '保存中…' : '登记'}
             </button>
@@ -261,7 +271,7 @@ export function ProjectDialog({ projects, codeRoot }: { projects: Project[]; cod
             <button className="btn btn-primary" type="button" disabled={!url.trim() || !repoPath.trim()} onClick={() => void clone()}>
               克隆
             </button>
-          )}
+          ))}
           <button className="btn btn-ghost" type="button" onClick={close}>
             关闭
           </button>
