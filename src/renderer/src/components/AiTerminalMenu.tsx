@@ -34,11 +34,13 @@ export function AiTerminalMenu({
   cwd,
   projectName,
   dropUp,
+  ownerWindow = window,
   openShell
 }: {
   cwd: string | null
   projectName: string | null
   dropUp: boolean
+  ownerWindow?: Window
   openShell: (options: ShellOpenOptions, line: string, sessionId: string | null) => Promise<void>
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -74,9 +76,9 @@ export function AiTerminalMenu({
     const onDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setMenuOpen(false)
     }
-    window.addEventListener('pointerdown', onDown)
-    return () => window.removeEventListener('pointerdown', onDown)
-  }, [menuOpen])
+    ownerWindow.addEventListener('pointerdown', onDown)
+    return () => ownerWindow.removeEventListener('pointerdown', onDown)
+  }, [menuOpen, ownerWindow])
 
   const launch = async (action: 'new' | 'resume' | 'picker', session?: AiSession) => {
     const line = aiLaunchLine(tool, action, session?.id)

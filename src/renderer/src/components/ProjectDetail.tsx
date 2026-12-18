@@ -17,6 +17,7 @@ import { CnbCard } from './CnbCard'
 import { UaCard } from './UaCard'
 import { ScriptList } from './ScriptList'
 import { ProjectGitCard } from './ProjectGitCard'
+import { IconTerminal } from './Icons'
 
 const OPENER_LABELS: Record<OpenerKind, string> = {
   cursor: 'Cursor IDE',
@@ -68,14 +69,14 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
           {repoPrefs.pinned ? '★' : '☆'}
         </button>
         <div className="header-actions">
-          <button className="btn btn-ghost" type="button" onClick={() => clearProject()}>
+          <button className="btn btn-small btn-ghost" type="button" onClick={() => clearProject()}>
             关闭
           </button>
-          <button className="btn" type="button" onClick={() => openEditor({ mode: 'edit', id: project.id })}>
+          <button className="btn btn-small" type="button" onClick={() => openEditor({ mode: 'edit', id: project.id })}>
             编辑
           </button>
           <button
-            className="btn"
+            className="btn btn-small btn-danger-ghost"
             type="button"
             onClick={() => {
               if (!window.confirm(`移除「${project.name}」？\n只从 项目.md 删除这一行，代码和笔记都保留。`)) return
@@ -98,31 +99,35 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
       {!project.available ? (
         <div className="card error-text">项目不可用：{project.unavailableReason}</div>
       ) : (
-        <>
-          <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
+        <div className="project-detail-grid">
+          <div className="project-detail-main">
+            <ProjectGitCard project={project} repoStatus={r} />
 
-          <ProjectGitCard project={project} repoStatus={r} />
+            {project.type === 'miniapp' && (
+              <CollapsibleCard storageKey="release" title="小程序发版">
+                <ReleaseCard key={project.id} project={project} prefs={prefs} />
+              </CollapsibleCard>
+            )}
 
-          {project.type === 'miniapp' && (
-            <CollapsibleCard storageKey="release" title="小程序发版">
-              <ReleaseCard key={project.id} project={project} prefs={prefs} />
+            <CollapsibleCard storageKey="scripts" title="脚本">
+              <ScriptList projectId={project.id} prefs={prefs} />
             </CollapsibleCard>
-          )}
+          </div>
 
-          <CollapsibleCard storageKey="scripts" title="脚本">
-            <ScriptList projectId={project.id} prefs={prefs} />
-          </CollapsibleCard>
+          <div className="project-detail-side">
+            <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
 
-          <RepoAgentCard project={project} />
+            <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
 
-          <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
+            <RepoAgentCard project={project} />
 
-          <UaCard
-            projectId={project.id}
-            available={project.available}
-            headCommit={r?.ok ? (r.data.lastCommit?.hash ?? null) : null}
-          />
-        </>
+            <UaCard
+              projectId={project.id}
+              available={project.available}
+              headCommit={r?.ok ? (r.data.lastCommit?.hash ?? null) : null}
+            />
+          </div>
+        </div>
       )}
     </div>
   )
@@ -157,10 +162,10 @@ function ProjectShortcuts({ project, prefs, tasks, openers }: Props & { openers:
     <section className="card project-shortcuts">
       <h2>常用入口</h2>
       <div className="button-row project-shortcut-actions">
-        <button className="btn" type="button" disabled={openingTerminal} onClick={() => {
+        <button className="btn btn-primary" type="button" disabled={openingTerminal} onClick={() => {
           setOpeningTerminal(true)
           void openInteractiveShell(project.id).finally(() => setOpeningTerminal(false))
-        }}>工作台终端</button>
+        }}><IconTerminal size={14} /> 工作台终端</button>
         {openers.map((opener) => (
           <button key={opener} className="btn" type="button" onClick={() => openWith(project.id, opener)}>
             {OPENER_LABELS[opener]}

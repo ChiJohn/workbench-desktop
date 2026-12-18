@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { attentionRows } from '../../../core/attention'
+import { attentionRows, partitionAttentionRows } from '../../../core/attention'
 import type { StatusMap } from '../../../shared/ipc'
 import type { CnbSummaryItem, Project, TapdItem } from '../../../shared/types'
 import { CnbBadge } from './CnbCard'
@@ -7,9 +7,11 @@ import { healthOf, relativeTime, statusTone, TYPE_LABELS } from '../format'
 import { useMulticaPageUrl, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
 import { recentWorkKey } from '../../../shared/recentWork'
 import { openRecentWork, recentWorkLabel, RECENT_GROUP_LABELS } from '../recentWork'
+import { useAttentionIgnore } from '../stores/attention'
 import { useRecentWork } from '../stores/recentWork'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
+import { IconAlert, IconBranch, IconFolder, IconRefresh } from './Icons'
 import { StatusDot } from './StatusDot'
 
 interface Props {
@@ -20,17 +22,36 @@ interface Props {
   loading: boolean
 }
 
+const ATTENTION_PREVIEW_COUNT = 6
+
 export function Overview({ projects, status, builds, tasks, loading }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const [showIgnored, setShowIgnored] = useState(false)
   const [projectQuery, setProjectQuery] = useState('')
   const [projectFilter, setProjectFilter] = useState('all')
   const focusProject = useUi((s) => s.focusProject)
   const openWorkspace = useUi((s) => s.openWorkspace)
   const setTaskKey = useUi((s) => s.setTaskKey)
+  const ignoredIds = useAttentionIgnore((s) => s.ignoredIds)
+  const ignoreAttention = useAttentionIgnore((s) => s.ignore)
+  const restoreAttention = useAttentionIgnore((s) => s.restore)
+  const restoreAllAttention = useAttentionIgnore((s) => s.restoreAll)
   const openIssue = useOpenMulticaIssue()
   const pageUrl = useMulticaPageUrl()
   const issues = useMulticaWebIssues(pageUrl)
   const byProject = new Map(builds?.map((item) => [item.projectId, item]))
+  const dirtyCount = projects.filter((p) => {
+    const repo = status?.[p.id]
+    return !!repo?.ok && repo.data.changes > 0
+  }).length
+  const behindCount = projects.filter((p) => {
+    const repo = status?.[p.id]
+    return !!repo?.ok && repo.data.behind > 0
+  }).length
+  const failedCount = projects.filter((p) => byProject.get(p.id)?.latest?.status === 'error').length
+  const toggleFilter = (next: 'all' | 'dirty' | 'behind' | 'failed') => {
+    setProjectFilter((prev) => (prev === next ? 'all' : next))
+  }
   const visibleProjects = projects.filter((project) => {
     if (!project.name.toLowerCase().includes(projectQuery.trim().toLowerCase())) return false
     const repo = status?.[project.id]
@@ -56,6 +77,7 @@ export function Overview({ projects, status, builds, tasks, loading }: Props) {
       return [{ projectId: item.projectId, name: names.get(item.projectId) ?? item.slug, status: item.latest.status, title: item.latest.title }]
     })
   })
+  const { active: activeRows, ignored: ignoredRows } = partitionAttentionRows(rows, ignoredIds)
 
   const openRow = (row: (typeof rows)[number]) => {
     if (row.issue) {
@@ -74,31 +96,145 @@ export function Overview({ projects, status, builds, tasks, loading }: Props) {
     <div className="page">
       <div className="page-header">
         <h1>总览</h1>
-        <span className="hint">
+        <span className="hint tnum">
           {projects.length} 个项目{loading ? ' · 正在刷新状态…' : ''}
         </span>
       </div>
+      <div className="kpi-strip">
+        <button
+          type="button"
+          className={`kpi-card${projectFilter === 'all' ? ' active' : ''}`}
+          onClick={() => setProjectFilter('all')}
+        >
+          <div>
+            <div className="kpi-label">纳管项目</div>
+            <div className="kpi-val tnum">{projects.length}</div>
+          </div>
+          <span className="kpi-icon"><IconFolder size={16} /></span>
+        </button>
+        <button
+          type="button"
+          className={`kpi-card${projectFilter === 'dirty' ? ' active' : ''}`}
+          onClick={() => toggleFilter('dirty')}
+        >
+          <div>
+            <div className="kpi-label">未提交改动</div>
+            <div className={`kpi-val tnum${dirtyCount > 0 ? ' warn-text' : ''}`}>{dirtyCount}</div>
+          </div>
+          <span className="kpi-icon"><IconBranch size={16} /></span>
+        </button>
+        <button
+          type="button"
+          className={`kpi-card${projectFilter === 'behind' ? ' active' : ''}`}
+          onClick={() => toggleFilter('behind')}
+        >
+          <div>
+            <div className="kpi-label">落后远程</div>
+            <div className={`kpi-val tnum${behindCount > 0 ? ' warn-text' : ''}`}>{behindCount}</div>
+          </div>
+          <span className="kpi-icon"><IconRefresh size={16} /></span>
+        </button>
+        <button
+          type="button"
+          className={`kpi-card${projectFilter === 'failed' ? ' active' : ''}`}
+          onClick={() => toggleFilter('failed')}
+        >
+          <div>
+            <div className="kpi-label">构建失败</div>
+            <div className={`kpi-val tnum${failedCount > 0 ? ' error-text' : ''}`}>{failedCount}</div>
+          </div>
+          <span className="kpi-icon"><IconAlert size={16} /></span>
+        </button>
+      </div>
       <div className="overview-work">
-        <section className="attention">
-          <h2>要处理</h2>
-          {rows.length === 0 ? (
-            <p className="hint">现在没有要动手的事。</p>
+        <section className="card attention">
+          <div className="card-head-inline">
+            <h2>要处理</h2>
+            <div className="attention-head-meta">
+              {activeRows.length > 0 && <span className="hint tnum">{activeRows.length} 项</span>}
+              {ignoredRows.length > 0 && (
+                <button
+                  type="button"
+                  className={`btn btn-small btn-ghost attention-ignored-toggle${showIgnored ? ' active' : ''}`}
+                  aria-expanded={showIgnored}
+                  onClick={() => setShowIgnored((prev) => !prev)}
+                >
+                  已忽略 {ignoredRows.length}
+                </button>
+              )}
+            </div>
+          </div>
+          {activeRows.length === 0 ? (
+            <p className="hint">
+              {ignoredRows.length > 0 ? '当前待处理已全部忽略。' : '现在没有要动手的事。'}
+            </p>
           ) : (
-            (expanded ? rows : rows.slice(0, 12)).map((row) => (
-              <button key={row.id} className="attention-row" type="button" onClick={() => openRow(row)}>
-                <span className="attention-label">{row.label}</span>
-                <span className="ellipsis" title={row.title}>{row.title}</span>
-              </button>
+            (expanded ? activeRows : activeRows.slice(0, ATTENTION_PREVIEW_COUNT)).map((row) => (
+              <div key={row.id} className="attention-item">
+                <button className="attention-row" type="button" onClick={() => openRow(row)}>
+                  <span className="attention-label">{row.label}</span>
+                  <span className="ellipsis" title={row.title}>{row.title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="attention-action"
+                  title="忽略此项，可在「已忽略」中恢复"
+                  aria-label={`忽略：${row.title}`}
+                  onClick={() => ignoreAttention(row.id)}
+                >
+                  忽略
+                </button>
+              </div>
             ))
           )}
-          {rows.length > 12 && (
+          {activeRows.length > ATTENTION_PREVIEW_COUNT && (
             <button type="button" className="btn btn-small btn-ghost attention-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? '收起' : `展开剩余 ${rows.length - 12} 项`}
+              {expanded ? '收起' : `查看全部 ${activeRows.length} 项`}
             </button>
           )}
+          {showIgnored && ignoredRows.length > 0 && (
+            <div className="attention-ignored">
+              <div className="attention-ignored-head">
+                <span className="hint tnum">已忽略（{ignoredRows.length}）</span>
+                <button
+                  type="button"
+                  className="btn btn-small btn-ghost"
+                  onClick={() => {
+                    restoreAllAttention()
+                    setShowIgnored(false)
+                  }}
+                >
+                  全部恢复
+                </button>
+              </div>
+              {ignoredRows.map((row) => (
+                <div key={row.id} className="attention-item attention-item-ignored">
+                  <button className="attention-row" type="button" onClick={() => openRow(row)}>
+                    <span className="attention-label">{row.label}</span>
+                    <span className="ellipsis" title={row.title}>{row.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="attention-action"
+                    title="恢复到要处理列表"
+                    aria-label={`恢复：${row.title}`}
+                    onClick={() => {
+                      restoreAttention(row.id)
+                      if (ignoredRows.length <= 1) setShowIgnored(false)
+                    }}
+                  >
+                    恢复
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
-        <section className="attention">
-          <h2>继续工作</h2>
+        <section className="card attention">
+          <div className="card-head-inline">
+            <h2>继续工作</h2>
+            {recent.length > 0 && <span className="hint tnum">最近 {recent.length} 条</span>}
+          </div>
           {recent.length === 0 ? (
             <p className="hint">还没有最近打开的记录。</p>
           ) : (
@@ -114,17 +250,20 @@ export function Overview({ projects, status, builds, tasks, loading }: Props) {
           )}
         </section>
       </div>
-      <h2 className="section-label">全部项目</h2>
-      <div className="overview-filters">
-        <input type="search" aria-label="搜索项目名" placeholder="搜索项目名" value={projectQuery} onChange={(event) => setProjectQuery(event.target.value)} />
-        <select aria-label="项目状态筛选" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
-          <option value="all">全部状态</option>
-          <option value="dirty">有改动</option>
-          <option value="behind">落后远程</option>
-          <option value="failed">构建失败</option>
-        </select>
-        <span className="hint">{visibleProjects.length} / {projects.length} 个项目</span>
+      <div className="overview-table-bar">
+        <h2 className="section-label">全部项目</h2>
+        <div className="overview-filters">
+          <input type="search" aria-label="搜索项目名" placeholder="搜索项目名" value={projectQuery} onChange={(event) => setProjectQuery(event.target.value)} />
+          <select aria-label="项目状态筛选" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
+            <option value="all">全部状态</option>
+            <option value="dirty">有改动</option>
+            <option value="behind">落后远程</option>
+            <option value="failed">构建失败</option>
+          </select>
+          <span className="hint tnum">{visibleProjects.length} / {projects.length} 个项目</span>
+        </div>
       </div>
+      <div className="table-wrap">
       <table className="table">
         <thead>
           <tr>
@@ -217,6 +356,7 @@ export function Overview({ projects, status, builds, tasks, loading }: Props) {
           })}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, unwrap } from '../api'
+import { bindPopupTheme } from '../theme'
 
 export interface FloatRect {
   x: number
@@ -138,6 +139,7 @@ export function useFloatWindow(id: string, open: boolean) {
     for (const node of document.querySelectorAll('link[rel="stylesheet"], style')) {
       doc.head.appendChild(node.cloneNode(true))
     }
+    const unbindTheme = bindPopupTheme(doc)
     childRef.current = child
     setBody(doc.body)
     const unbind = bindFloatEvents(doc)
@@ -151,6 +153,7 @@ export function useFloatWindow(id: string, open: boolean) {
     })
     watch.observe(doc.body, { childList: true, subtree: true })
     return () => {
+      unbindTheme()
       unbind()
       watch.disconnect()
       child.close()

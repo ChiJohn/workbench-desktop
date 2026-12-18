@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { attentionRows } from './attention'
+import {
+  attentionRows,
+  ignoreAttentionId,
+  partitionAttentionRows,
+  readIgnoredAttention,
+  restoreAttentionId
+} from './attention'
 
 describe('attentionRows', () => {
   it('keeps review, failed builds, dirty repos and open tasks', () => {
@@ -27,5 +33,33 @@ describe('attentionRows', () => {
     expect(rows[1]?.label).toBe('待审查')
     expect(rows[2]?.label).toBe('待回填')
     expect(rows.find((row) => row.id === 'git:dirty')?.title).toContain('未提交 2')
+  })
+})
+
+describe('ignored attention helpers', () => {
+  it('parses and deduplicates persisted ids safely', () => {
+    expect(readIgnoredAttention(null)).toEqual([])
+    expect(readIgnoredAttention('{bad json')).toEqual([])
+    expect(readIgnoredAttention('{"a":1}')).toEqual([])
+    expect(readIgnoredAttention('["git:a", "", 123, "git:a", "tapd:1"]')).toEqual(['git:a', 'tapd:1'])
+  })
+
+  it('ignores, restores and partitions attention rows without stale ghosts', () => {
+    const rows = attentionRows({
+      repos: [{ id: 'dirty', name: '旅游后台', branch: 'feat/pay', changes: 2, behind: 0 }],
+      tasks: [{ key: 'story:1', title: '改价格', statusLabel: '实现中' }],
+      issues: [],
+      builds: []
+    })
+    const ids = ignoreAttentionId(ignoreAttentionId([], 'git:dirty'), 'tapd:closed-ghost')
+    expect(ignoreAttentionId(ids, 'git:dirty')).toBe(ids)
+
+    const { active, ignored } = partitionAttentionRows(rows, ids)
+    expect(active.map((r) => r.id)).toEqual(['tapd:story:1'])
+    expect(ignored.map((r) => r.id)).toEqual(['git:dirty'])
+
+    const restored = restoreAttentionId(ids, 'git:dirty')
+    expect(restored).toEqual(['tapd:closed-ghost'])
+    expect(partitionAttentionRows(rows, restored).active.map((r) => r.id)).toEqual(['tapd:story:1', 'git:dirty'])
   })
 })

@@ -93,7 +93,9 @@ export class ApifoxPanel {
         sandbox: true
       }
     })
-    view.setBackgroundColor('#ffffff')
+    // Let the workbench's themed host show through until the first page loads.
+    view.setBackgroundColor('#00000000')
+    view.webContents.once('did-finish-load', () => view.setBackgroundColor('#ffffff'))
     const chrome = process.versions.chrome
     view.webContents.setUserAgent(
       `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chrome} Safari/537.36`

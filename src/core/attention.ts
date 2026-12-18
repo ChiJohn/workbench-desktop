@@ -93,3 +93,50 @@ export function attentionRows(input: {
   }
   return rows.sort((a, b) => a.priority - b.priority).map(({ priority: _priority, ...row }) => row)
 }
+
+const MAX_IGNORED_ATTENTION = 200
+
+export function readIgnoredAttention(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const item of parsed) {
+      if (typeof item !== 'string' || !item || seen.has(item)) continue
+      seen.add(item)
+      result.push(item)
+      if (result.length >= MAX_IGNORED_ATTENTION) break
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
+export function ignoreAttentionId(ids: readonly string[], id: string): string[] {
+  if (!id || ids.includes(id)) return ids as string[]
+  const next = [id, ...ids]
+  return next.length > MAX_IGNORED_ATTENTION ? next.slice(0, MAX_IGNORED_ATTENTION) : next
+}
+
+export function restoreAttentionId(ids: readonly string[], id: string): string[] {
+  if (!ids.includes(id)) return ids as string[]
+  return ids.filter((item) => item !== id)
+}
+
+export function partitionAttentionRows(
+  rows: readonly AttentionRow[],
+  ignoredIds: readonly string[]
+): { active: AttentionRow[]; ignored: AttentionRow[] } {
+  if (ignoredIds.length === 0) return { active: [...rows], ignored: [] }
+  const ignoredSet = new Set(ignoredIds)
+  const active: AttentionRow[] = []
+  const ignored: AttentionRow[] = []
+  for (const row of rows) {
+    if (ignoredSet.has(row.id)) ignored.push(row)
+    else active.push(row)
+  }
+  return { active, ignored }
+}

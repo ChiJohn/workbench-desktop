@@ -61,6 +61,21 @@ function createWindow(): BrowserWindow {
     window.hide()
   })
   window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === 'wb-terminal-window') {
+      if (url !== 'about:blank') return { action: 'deny' }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          title: 'Workbench · 终端与日志',
+          width: 900,
+          height: 540,
+          minWidth: 360,
+          minHeight: 280,
+          backgroundColor: '#0c0e13',
+          webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+        }
+      }
+    }
     if (frameName === COMMAND_WINDOW_NAME) {
       if (url !== 'about:blank' || commandWindow) return { action: 'deny' }
       return {
@@ -109,6 +124,10 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
   window.webContents.on('did-create-window', (child, details) => {
+    if (details.frameName === 'wb-terminal-window') {
+      child.webContents.on('will-navigate', (event) => event.preventDefault())
+      child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    }
     if (details.frameName === COMMAND_WINDOW_NAME) {
       commandWindow = child
       child.webContents.on('will-navigate', (event) => event.preventDefault())

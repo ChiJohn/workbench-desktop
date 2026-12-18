@@ -4,6 +4,9 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { applyTheme, loadTheme } from './theme'
+
+applyTheme(loadTheme())
 
 // 默认只监听 visibilitychange；切换窗口回来（window focus）时也要刷新状态
 focusManager.setEventListener((handleFocus) => {

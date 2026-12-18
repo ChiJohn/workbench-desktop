@@ -1,7 +1,57 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import { api } from './api'
+import { currentTheme, onThemeChange, type UiTheme } from './theme'
+
+const TERMINAL_THEMES: Record<UiTheme, ITheme> = {
+  warm: {
+    background: '#f6f4ef',
+    foreground: '#292524',
+    cursor: '#b8551e',
+    cursorAccent: '#f6f4ef',
+    selectionBackground: 'rgba(184, 85, 30, 0.2)',
+    black: '#292524',
+    brightBlack: '#78716c',
+    red: '#b92b2b',
+    brightRed: '#dc2626',
+    green: '#1e7e52',
+    brightGreen: '#15803d',
+    yellow: '#a16207',
+    brightYellow: '#b45309',
+    blue: '#2563eb',
+    brightBlue: '#1d4ed8',
+    magenta: '#9333ea',
+    brightMagenta: '#7e22ce',
+    cyan: '#0e7490',
+    brightCyan: '#0f766e',
+    white: '#57534e',
+    brightWhite: '#1c1917'
+  },
+  obsidian: {
+    background: '#0c0e13',
+    foreground: '#cfd6e3',
+    cursor: '#5ea8ff',
+    cursorAccent: '#0c0e13',
+    selectionBackground: 'rgba(94, 168, 255, 0.28)',
+    black: '#111319',
+    brightBlack: '#5b6472',
+    red: '#f06e6e',
+    brightRed: '#ff9696',
+    green: '#4ec990',
+    brightGreen: '#7dd9ac',
+    yellow: '#e5b54c',
+    brightYellow: '#f2cf7e',
+    blue: '#5ea8ff',
+    brightBlue: '#8fc3ff',
+    magenta: '#b894ff',
+    brightMagenta: '#d1b8ff',
+    cyan: '#56c2d6',
+    brightCyan: '#85d8e8',
+    white: '#cfd6e3',
+    brightWhite: '#f4f6fb'
+  }
+}
 
 interface Entry {
   term: Terminal
@@ -15,6 +65,13 @@ interface Entry {
 
 const entries = new Map<string, Entry>()
 let onSearchRequest: (() => void) | null = null
+
+onThemeChange((theme) => {
+  const palette = TERMINAL_THEMES[theme]
+  for (const entry of entries.values()) {
+    entry.term.options.theme = palette
+  }
+})
 
 export function setTerminalSearchHandler(cb: (() => void) | null): void {
   onSearchRequest = cb
@@ -55,12 +112,7 @@ function create(id: string, interactive: boolean): Entry {
     fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace',
     fontSize: 12.5,
     lineHeight: 1.28,
-    theme: {
-      background: '#0f1115',
-      foreground: '#c9d1d9',
-      cursor: '#5ea8ff',
-      selectionBackground: '#2b3a55'
-    }
+    theme: TERMINAL_THEMES[currentTheme()]
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
@@ -236,8 +288,10 @@ export function attachTerminal(id: string, container: HTMLElement, interactive =
   if (!entry.opened) {
     entry.term.open(container)
     entry.opened = true
-  } else if (entry.term.element && entry.term.element.parentElement !== container) {
-    container.appendChild(entry.term.element)
+  } else {
+    if (entry.term.element && entry.term.element.parentElement !== container) container.appendChild(entry.term.element)
+    // xterm refreshes its browser window when open() is called after DOM adoption.
+    entry.term.open(container)
   }
   fitTerminal(id)
 }

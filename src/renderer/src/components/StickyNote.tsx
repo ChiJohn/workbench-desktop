@@ -95,7 +95,7 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
       float.place(rect)
     }
     update()
-    const bar = document.querySelector('.toolbar-actions')
+    const bar = document.querySelector('.toolbar-right')
     const observer = new MutationObserver(update)
     if (bar) observer.observe(bar, { childList: true })
     window.addEventListener('resize', update)

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 
 /** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。助手和便利贴用自己的小窗口，不在这里。 */
-const ABOVE_PANEL = '.modal-mask, .settings-layer, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown'
+const LAUNCH_OPTIONS = '.shell-launch-options'
+const ABOVE_PANEL = `.modal-mask, .settings-layer, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown, ${LAUNCH_OPTIONS}[open] .shell-launch-menu`
 
 interface ViewBox {
   x: number
@@ -46,8 +47,7 @@ function yieldToOverlays(host: DOMRect): ViewBox | null {
 
 function placeHost(el: HTMLDivElement, view: EmbeddedView): void {
   const rect = el.getBoundingClientRect()
-  if (rect.width < 1 || rect.height < 1) return
-  const next = yieldToOverlays(rect)
+  const next = rect.width >= 1 && rect.height >= 1 ? yieldToOverlays(rect) : null
   if (!next) {
     void view.cover(true)
     return
@@ -86,13 +86,13 @@ export function useEmbeddedView(url: string, view: EmbeddedView, refreshKey = 0,
     const layers = new MutationObserver((records) => {
       const moved = records.some((record) => {
         const target = record.target instanceof Element ? record.target : record.target.parentElement
-        if (target?.closest(ABOVE_PANEL)) return true
+        if (target?.closest(ABOVE_PANEL) || (record.attributeName === 'open' && target?.matches(LAUNCH_OPTIONS))) return true
         const nodes = [...record.addedNodes, ...record.removedNodes]
         return nodes.some((node) => node instanceof Element && (node.matches(ABOVE_PANEL) || node.querySelector(ABOVE_PANEL)))
       })
       if (moved) place()
     })
-    layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+    layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'open'] })
     window.addEventListener('resize', place)
     return () => {
       alive = false

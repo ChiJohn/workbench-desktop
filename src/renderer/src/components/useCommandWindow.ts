@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { COMMAND_WINDOW_NAME } from '../../../shared/commandWindow'
 import { api, unwrap } from '../api'
+import { bindPopupTheme } from '../theme'
 
 /** The renderer stays in the main window; only the search UI moves into a detached window. */
 export function useCommandWindow(open: boolean, setOpen: (open: boolean) => void, reset: () => void) {
@@ -47,6 +48,7 @@ export function useCommandWindow(open: boolean, setOpen: (open: boolean) => void
     doc.title = '工作台搜索'
     doc.documentElement.lang = 'zh-CN'
     doc.body.classList.add('command-window')
+    const unbindTheme = bindPopupTheme(doc)
     for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
       const clone = style.cloneNode(true) as HTMLElement
       if (style instanceof HTMLLinkElement) clone.setAttribute('href', style.href)
@@ -54,6 +56,7 @@ export function useCommandWindow(open: boolean, setOpen: (open: boolean) => void
     }
 
     const onDismiss = () => {
+      unbindTheme()
       if (child.current === popup) dismiss()
     }
     popup.addEventListener('blur', onDismiss)

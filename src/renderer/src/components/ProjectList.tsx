@@ -7,6 +7,7 @@ import { openWith } from '../queries'
 import { useRuns } from '../stores/runs'
 import { useShells } from '../stores/shells'
 import { useUi } from '../stores/ui'
+import { IconPanelLeft, IconPlus, IconSearch } from './Icons'
 import { StatusDot } from './StatusDot'
 
 interface Props {
@@ -51,32 +52,39 @@ export function ProjectList({ projects, status, prefs }: Props) {
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-head">
         {!collapsed && (
-          <input
-            className="search"
-            placeholder="搜索项目 / 路径"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="sidebar-search-wrap">
+            <IconSearch size={13} className="sidebar-search-icon" />
+            <input
+              className="search"
+              placeholder="搜索项目 / 路径"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         )}
         {!collapsed && (
-          <button className="btn" type="button" title="新增项目" onClick={() => useUi.getState().openProjectEditor({ mode: 'add' })}>
-            ＋
+          <button className="btn btn-small btn-icon" type="button" title="新增项目" aria-label="新增项目" onClick={() => useUi.getState().openProjectEditor({ mode: 'add' })}>
+            <IconPlus size={14} />
           </button>
         )}
         <button
-          className={`btn btn-small sidebar-toggle${collapsed ? ' sidebar-toggle-icon' : ''}`}
+          className="btn btn-small btn-ghost btn-icon sidebar-toggle"
           type="button"
           title={collapsed ? '展开项目栏' : '收起项目栏'}
+          aria-label={collapsed ? '展开项目栏' : '收起项目栏'}
           aria-expanded={!collapsed}
           onClick={toggleSidebar}
         >
-          {collapsed ? '›' : '收起'}
+          <IconPanelLeft size={14} />
         </button>
       </div>
       {!collapsed && <div className="project-groups">
         {groups.map((g) => (
           <section key={g.key}>
-            <h3 className="group-title">{g.label}</h3>
+            <h3 className="group-title">
+              <span>{g.label}</span>
+              <span className="group-count tnum">{g.items.length}</span>
+            </h3>
             {g.items.map((p) => {
               const dir = prefs?.repos[p.id]?.worktreePath || p.repoPath
               const ai = Object.values(shells).find((session) => session.status === 'running' && session.ai && dirsMatch(session.cwd, dir))

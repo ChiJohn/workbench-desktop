@@ -19,6 +19,7 @@ import {
   type WorkspaceId,
   type WorkspaceNav
 } from '../../../shared/workspaceNav'
+import { applyTheme, loadTheme, nextTheme, type UiTheme } from '../theme'
 
 export type LogDock = 'bottom' | 'right' | 'left' | 'maximized'
 
@@ -128,6 +129,10 @@ interface UiState {
   /** 当前工作区面板铺满窗口。没有打开的面板时为关。 */
   workspaceFullscreen: boolean
   toggleWorkspaceFullscreen(): void
+  /** 界面配色方案（Multica 暖浅 / Obsidian 暗色） */
+  theme: UiTheme
+  setTheme(theme: UiTheme): void
+  cycleTheme(): void
 }
 
 const COLLAPSED_STORAGE_KEY = 'wb.collapsedCards'
@@ -333,5 +338,16 @@ export const useUi = create<UiState>((set) => ({
   vaultSearchOpen: false,
   setVaultSearchOpen: (vaultSearchOpen) => set({ vaultSearchOpen }),
   workspaceFullscreen: false,
-  toggleWorkspaceFullscreen: () => set((state) => ({ workspaceFullscreen: Boolean(state.workspace) && !state.workspaceFullscreen }))
+  toggleWorkspaceFullscreen: () => set((state) => ({ workspaceFullscreen: Boolean(state.workspace) && !state.workspaceFullscreen })),
+  theme: loadTheme(),
+  setTheme: (theme) => {
+    applyTheme(theme)
+    set({ theme })
+  },
+  cycleTheme: () =>
+    set((state) => {
+      const theme = nextTheme(state.theme)
+      applyTheme(theme)
+      return { theme }
+    })
 }))

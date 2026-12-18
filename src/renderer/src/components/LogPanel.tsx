@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Project, RunSession, ShellKind, ShellOpenOptions, ShellSession } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { stripAnsi } from '../format'
@@ -9,6 +10,7 @@ import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi, type LogDock } from '../stores/ui'
 import { AiTerminalMenu } from './AiTerminalMenu'
+import { focusDetachedTerminal, useTerminalWindow } from './useTerminalWindow'
 import { openInteractiveShell } from '../openShell'
 import { adjacentTerminalTab, defaultShellKind, rememberShellKind, SHELL_CHOICES, terminalShortcut, type TerminalTab } from '../terminalPanel'
 import {
@@ -42,26 +44,27 @@ function clampLogHeight(h: number): number {
 }
 
 function clampLogWidth(w: number): number {
-  const max = typeof window !== 'undefined' ? Math.max(360, Math.floor(window.innerWidth * 0.65)) : 860
-  return Math.max(280, Math.min(max, Math.round(w)))
+  return Math.max(280, Math.min(860, Math.round(w)))
 }
 
 function TerminalView({
   runId,
   visible,
   interactive,
-  dock
+  dock,
+  detached
 }: {
   runId: string
   visible: boolean
   interactive?: boolean
   dock: LogDock
+  detached: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (ref.current) attachTerminal(runId, ref.current, Boolean(interactive))
-  }, [runId, interactive])
+  }, [runId, interactive, detached])
 
   useEffect(() => {
     if (!interactive) return
@@ -78,10 +81,11 @@ function TerminalView({
     }
     sendSize()
     if (interactive) focusTerminal(runId)
-    const observer = new ResizeObserver(sendSize)
+    const owner = ref.current.ownerDocument.defaultView as (Window & typeof globalThis) | null
+    const observer = new (owner?.ResizeObserver ?? ResizeObserver)(sendSize)
     observer.observe(ref.current)
     return () => observer.disconnect()
-  }, [runId, visible, interactive, dock])
+  }, [runId, visible, interactive, dock, detached])
 
   return (
     <div
@@ -111,7 +115,10 @@ function shellState(s: ShellSession): 'running' | 'ok' | 'failed' {
   return s.exitCode === 0 || s.exitCode === null ? 'ok' : 'failed'
 }
 
-export function LogPanel({ projects }: { projects: Project[] }) {
+export function LogPanel({ projects, onDetached }: { projects: Project[]; onDetached(detached: boolean): void }) {
+  const terminalWindow = useTerminalWindow(onDetached)
+  const detached = Boolean(terminalWindow.child)
+  const ownerWindow = terminalWindow.child ?? window
   const { sessions, order, active, stoppedByUser, urls, setActive, remove } = useRuns()
   const shells = useShells()
   const open = useUi((s) => s.logOpen)
@@ -129,6 +136,7 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     : null
   const bodyRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const renameInputRef = useRef<HTMLInputElement>(null)
 
   const [height, setHeight] = useState<number>(() => {
     try {
@@ -199,18 +207,31 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     return () => setTerminalSearchHandler(null)
   }, [])
 
+  useEffect(() => {
+    if (!rename) return
+    const frame = requestAnimationFrame(() => {
+      renameInputRef.current?.focus()
+      renameInputRef.current?.select()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [rename?.id])
+
   const onPanelKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
     if (event.key === '`' || event.code === 'Backquote') {
       event.preventDefault()
       if (event.repeat) return
+      if (focusDetachedTerminal()) {
+        if (selected) focusTerminal(selected.id)
+        return
+      }
       const ui = useUi.getState()
       const action = terminalShortcut(ui.logOpen, ui.logTab, ui.lastShellId, useShells.getState().order)
       if (action.kind === 'show') activateTab({ kind: 'shell', id: action.id }, true)
       else if (action.kind === 'hide') setOpen(false)
       else void openShell()
     } else if (open && (event.key === 'PageUp' || event.key === 'PageDown') &&
-      event.target instanceof Element && event.target.closest('.log-panel')) {
+      (event.target as Element | null)?.closest?.('.log-panel')) {
       event.preventDefault()
       const next = adjacentTerminalTab(tabOrder, selected, event.key === 'PageUp' ? -1 : 1)
       if (next) activateTab(next, true)
@@ -220,17 +241,21 @@ export function LogPanel({ projects }: { projects: Project[] }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => onPanelKey(event)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+    if (ownerWindow !== window) ownerWindow.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (ownerWindow !== window) ownerWindow.removeEventListener('keydown', onKeyDown)
+    }
+  }, [ownerWindow])
 
   useEffect(() => {
     const closeOptions = (event: PointerEvent) => {
       const options = launchOptions.current
-      if (options?.open && event.target instanceof Node && !options.contains(event.target)) options.open = false
+      if (options?.open && !event.composedPath().includes(options)) options.open = false
     }
-    window.addEventListener('pointerdown', closeOptions)
-    return () => window.removeEventListener('pointerdown', closeOptions)
-  }, [])
+    ownerWindow.addEventListener('pointerdown', closeOptions)
+    return () => ownerWindow.removeEventListener('pointerdown', closeOptions)
+  }, [ownerWindow])
 
   const runSearch = (query: string, dir: 'next' | 'prev' = 'next') => {
     if (!selected) return
@@ -254,7 +279,7 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     if (shell?.status === 'running') {
       const title = shells.names[id] ?? shell.title
       const impact = shell.ai ? '会结束正在运行的 AI 及其子进程。' : '会结束此终端及其中运行的进程。'
-      if (!window.confirm(`关闭「${title}」？\n${impact}`)) return
+      if (!ownerWindow.confirm(`关闭「${title}」？\n${impact}`)) return
     }
     const neighbors = shells.order.filter((item) => item !== id)
     const next = neighbors[Math.min(shells.order.indexOf(id), neighbors.length - 1)]
@@ -332,7 +357,7 @@ export function LogPanel({ projects }: { projects: Project[] }) {
     e.preventDefault()
     if (logDock === 'left' || logDock === 'right') {
       const startX = e.clientX
-      const startW = width
+      const startW = e.currentTarget.closest('.log-panel')?.getBoundingClientRect().width ?? width
       let latest = startW
       const onMove = (ev: PointerEvent) => {
         const delta = logDock === 'right' ? startX - ev.clientX : ev.clientX - startX
@@ -376,17 +401,20 @@ export function LogPanel({ projects }: { projects: Project[] }) {
   const activeUrl = currentRun ? urls[currentRun.runId] : undefined
   const isSideDock = logDock === 'left' || logDock === 'right'
   const panelStyle =
-    open && isSideDock ? { width: `${width}px` } : undefined
+    open && isSideDock && !detached ? { width: `${width}px` } : undefined
   const bodyStyle =
     open && hasTabs
-      ? logDock === 'bottom'
+      ? logDock === 'bottom' && !detached
         ? { display: 'block', height: `${height}px` }
         : { display: 'block' }
       : { display: 'none' }
 
   return (
-    <section className={`log-panel dock-${logDock}${open ? ' open' : ''}`} style={panelStyle}>
-      {open && hasTabs && logDock !== 'maximized' && (
+    <>
+    <div ref={terminalWindow.slot} className="terminal-panel-host" />
+    {createPortal(
+    <section className={`log-panel ${detached ? 'detached' : `dock-${logDock}`}${open ? ' open' : ''}`} style={panelStyle}>
+      {!detached && open && hasTabs && logDock !== 'maximized' && (
         <div
           className={`log-resizer resizer-${logDock}`}
           title={isSideDock ? '左右拖动调整终端宽度' : '上下拖动调整终端高度'}
@@ -394,63 +422,64 @@ export function LogPanel({ projects }: { projects: Project[] }) {
         />
       )}
       <div className="log-header">
-        <button className="icon-btn" title={open ? '收起' : '展开'} onClick={() => setOpen(!open)}>
+        {!detached && <button className="icon-btn" title={open ? '收起' : '展开'} onClick={() => setOpen(!open)}>
           {open ? '▾' : '▸'}
-        </button>
+        </button>}
         <span className="log-title">终端与日志</span>
+        {activeUrl && (
+          <button
+            className="btn btn-small"
+            title={activeUrl}
+            onClick={() => void api.app.openExternal(activeUrl)}
+          >
+            打开页面 ↗
+          </button>
+        )}
+        <div className="shell-launch">
+          <button type="button" className="btn btn-small" disabled={creatingShell}
+            title={`${projectDirectory ?? '用户目录'} · ${SHELL_CHOICES.find((option) => option.kind === shellKind)?.label ?? shellKind}`}
+            onClick={() => void openShell()}>
+            {creatingShell ? '正在新建…' : `＋终端 · ${focused?.name ?? '用户目录'}`}
+          </button>
+          <details className="shell-launch-options" ref={launchOptions} onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.stopPropagation()
+              event.currentTarget.open = false
+              event.currentTarget.querySelector('summary')?.focus()
+            }
+          }}>
+            <summary className="btn btn-small" title="新建终端选项" aria-label="新建终端选项">▾</summary>
+            <div className="shell-launch-menu form">
+              <label>
+                <span>启动目录</span>
+                <select value={targetProjectId ? 'project' : 'home'} onChange={(event) =>
+                  setDestination(event.target.value === 'home' ? 'home' : 'project')
+                }>
+                  {focused && <option value="project">{focused.name}（当前项目）</option>}
+                  <option value="home">用户目录</option>
+                </select>
+              </label>
+              <p className="hint mono">{targetDirectory}</p>
+              <label>
+                <span>Shell</span>
+                <select value={shellKind} onChange={(event) => {
+                  const kind = event.target.value as ShellKind
+                  setShellKind(kind)
+                  rememberShellKind(kind)
+                }}>
+                  {SHELL_CHOICES.map((option) => <option key={option.kind} value={option.kind}>{option.label}</option>)}
+                </select>
+              </label>
+              <button type="button" className="btn btn-small btn-primary" disabled={creatingShell} onClick={() => void openShell(targetProjectId)}>打开终端</button>
+            </div>
+          </details>
+        </div>
         <div className="log-actions">
-          {activeUrl && (
-            <button
-              className="btn btn-small"
-              title={activeUrl}
-              onClick={() => void api.app.openExternal(activeUrl)}
-            >
-              打开页面 ↗
-            </button>
-          )}
-          <div className="shell-launch">
-            <button type="button" className="btn btn-small" disabled={creatingShell}
-              title={`${projectDirectory ?? '用户目录'} · ${SHELL_CHOICES.find((option) => option.kind === shellKind)?.label ?? shellKind}`}
-              onClick={() => void openShell()}>
-              {creatingShell ? '正在新建…' : `＋终端 · ${focused?.name ?? '用户目录'}`}
-            </button>
-            <details className="shell-launch-options" ref={launchOptions} onKeyDown={(event) => {
-              if (event.key === 'Escape' && event.currentTarget.open) {
-                event.stopPropagation()
-                event.currentTarget.open = false
-                event.currentTarget.querySelector('summary')?.focus()
-              }
-            }}>
-              <summary className="btn btn-small" title="新建终端选项" aria-label="新建终端选项">▾</summary>
-              <div className="shell-launch-menu form">
-                <label>
-                  <span>启动目录</span>
-                  <select value={targetProjectId ? 'project' : 'home'} onChange={(event) =>
-                    setDestination(event.target.value === 'home' ? 'home' : 'project')
-                  }>
-                    {focused && <option value="project">{focused.name}（当前项目）</option>}
-                    <option value="home">用户目录</option>
-                  </select>
-                </label>
-                <p className="hint mono">{targetDirectory}</p>
-                <label>
-                  <span>Shell</span>
-                  <select value={shellKind} onChange={(event) => {
-                    const kind = event.target.value as ShellKind
-                    setShellKind(kind)
-                    rememberShellKind(kind)
-                  }}>
-                    {SHELL_CHOICES.map((option) => <option key={option.kind} value={option.kind}>{option.label}</option>)}
-                  </select>
-                </label>
-                <button type="button" className="btn btn-small btn-primary" disabled={creatingShell} onClick={() => void openShell(targetProjectId)}>打开终端</button>
-              </div>
-            </details>
-          </div>
           <AiTerminalMenu
             cwd={aiCwd}
             projectName={focused?.name ?? null}
-            dropUp={logDock === 'bottom'}
+            dropUp={!detached && logDock === 'bottom'}
+            ownerWindow={ownerWindow}
             openShell={openAiShell}
           />
           {(currentRun || currentShell) && (
@@ -476,12 +505,19 @@ export function LogPanel({ projects }: { projects: Project[] }) {
           )}
           {currentRun?.status === 'running' && (
             <button className="btn btn-small btn-danger" onClick={() => {
-              if (window.confirm(`停止脚本「${currentRun.script}」？\n这会结束脚本进程。`)) stopScript(currentRun.runId)
+              if (ownerWindow.confirm(`停止脚本「${currentRun.script}」？\n这会结束脚本进程。`)) stopScript(currentRun.runId)
             }}>
               停止
             </button>
           )}
-          <div className="log-dock-group" title="切换终端停靠布局（底部 / 左侧 / 右侧 / 最大化还原）">
+          <button type="button" className="btn btn-small" onClick={() => {
+            if (detached) terminalWindow.dock()
+            else {
+              setOpen(true)
+              terminalWindow.detach()
+            }
+          }}>{detached ? '停靠回工作台' : '弹出终端'}</button>
+          {!detached && <div className="log-dock-group" title="切换终端停靠布局（底部 / 左侧 / 右侧 / 最大化还原）">
             {logDock === 'maximized' && (
               <button
                 type="button"
@@ -507,7 +543,7 @@ export function LogPanel({ projects }: { projects: Project[] }) {
                 </button>
               )
             })}
-          </div>
+          </div>}
         </div>
       </div>
       {hasTabs ? (
@@ -524,8 +560,9 @@ export function LogPanel({ projects }: { projects: Project[] }) {
                   return (
                     <div key={id} className={`log-tab${on ? ' active' : ''} ${state}`}>
                       <button type="button" className="log-tab-select" aria-pressed={on}
-                        title={`${name} · ${SHELL_CHOICES.find((option) => option.kind === s.kind)?.label ?? 'PowerShell'}\n${s.cwd}`}
-                        onClick={() => activateTab({ kind: 'shell', id }, true)}>
+                        title={`${name} · ${SHELL_CHOICES.find((option) => option.kind === s.kind)?.label ?? 'PowerShell'}\n${s.cwd}\n双击可重命名`}
+                        onClick={() => activateTab({ kind: 'shell', id }, true)}
+                        onDoubleClick={() => setRename({ id, draft: name })}>
                         <span className={`tab-dot ${state}`} />
                         <span className="ellipsis">{name}</span>
                         {state === 'failed' && s.exitCode !== null && <span className="exit-code">({s.exitCode})</span>}
@@ -565,10 +602,10 @@ export function LogPanel({ projects }: { projects: Project[] }) {
       ) : open && <p className="log-empty hint">新建终端，或从项目运行脚本查看日志。</p>}
       {open && currentShell && (
         <div className="log-shell-meta">
-          <span>{SHELL_CHOICES.find((option) => option.kind === currentShell.kind)?.label ?? 'PowerShell'}</span>
-          <span className="mono ellipsis" title={currentShell.cwd}>{currentShell.cwd}</span>
+          <span className="log-shell-kind">{SHELL_CHOICES.find((option) => option.kind === currentShell.kind)?.label ?? 'PowerShell'}</span>
+          <span className="mono ellipsis log-shell-cwd" title={currentShell.cwd}>{currentShell.cwd}</span>
           {rename?.id === currentShell.id ? (
-            <form onSubmit={(event) => {
+            <form className="log-shell-rename-form" onSubmit={(event) => {
               event.preventDefault()
               shells.rename(currentShell.id, rename.draft)
               setRename(null)
@@ -580,12 +617,17 @@ export function LogPanel({ projects }: { projects: Project[] }) {
                 requestAnimationFrame(() => focusTerminal(currentShell.id))
               }
             }}>
-              <input autoFocus aria-label="终端名称" placeholder="留空恢复默认名称" maxLength={80}
+              <input ref={renameInputRef} aria-label="终端名称" placeholder="留空恢复默认名称" maxLength={80}
                 value={rename.draft} onChange={(event) => setRename({ id: currentShell.id, draft: event.target.value })} />
-              <button type="submit" className="btn btn-small">保存</button>
+              <button type="submit" className="btn btn-small btn-primary log-shell-rename-btn">保存</button>
+              <button type="button" className="btn btn-small btn-ghost log-shell-rename-btn" onClick={() => {
+                setRename(null)
+                requestAnimationFrame(() => focusTerminal(currentShell.id))
+              }}>取消</button>
             </form>
           ) : (
-            <button type="button" className="btn btn-small btn-ghost"
+            <button type="button" className="btn btn-small btn-ghost log-shell-rename"
+              title="重命名当前终端（也可双击终端标签）"
               onClick={() => setRename({ id: currentShell.id, draft: shells.names[currentShell.id] ?? currentShell.title })}>
               重命名
             </button>
@@ -597,7 +639,9 @@ export function LogPanel({ projects }: { projects: Project[] }) {
           <input
             ref={searchInputRef}
             value={searchText}
-            placeholder="输入关键词查找（Enter 下一个，Shift+Enter 上一个）"
+            aria-label="在终端中查找"
+            placeholder="查找关键词"
+            title="Enter 查找下一个，Shift+Enter 查找上一个"
             onChange={(e) => {
               setSearchText(e.target.value)
               runSearch(e.target.value, 'next')
@@ -657,6 +701,7 @@ export function LogPanel({ projects }: { projects: Project[] }) {
             key={runId}
             runId={runId}
             dock={logDock}
+            detached={detached}
             visible={open && selected?.kind === 'run' && selected.id === runId}
           />
         ))}
@@ -665,11 +710,13 @@ export function LogPanel({ projects }: { projects: Project[] }) {
             key={id}
             runId={id}
             dock={logDock}
+            detached={detached}
             interactive
             visible={open && selected?.kind === 'shell' && selected.id === id}
           />
         ))}
       </div>
-    </section>
+    </section>, terminalWindow.host)}
+    </>
   )
 }
