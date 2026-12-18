@@ -111,7 +111,7 @@ export function IssuePanel({ issueId, projects, onClose }: Props) {
 
       {issue.status === 'in_review' &&
         (repo ? (
-          <ReviewSection issue={issue} repo={repo} pageUrl={pageUrl} />
+          <ReviewSection key={`${issue.id}:${repo.id}`} issue={issue} repo={repo} pageUrl={pageUrl} />
         ) : (
           <p className="hint">任务没有对应仓库，无法在这里审查；可以去设置里映射 multica 项目。</p>
         ))}

@@ -1035,7 +1035,8 @@ h2 {
   margin-bottom: 8px;
 }
 
-.card-head-inline h2 {
+.card-head-inline h2,
+.card-head-inline h3 {
   margin: 0;
 }
 

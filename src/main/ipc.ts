@@ -864,7 +864,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     let hash: string | null = null
     if (commit) {
       if (!project) throw new AppError('MULTICA_NO_REPO', '任务没有对应仓库，无法提交')
-      hash = await git.commitFiles(project.repoPath, commit.files, commit.message)
+      hash = await git.commitFiles(await repoPath(project.id), commit.files, commit.message)
     }
     await multica.complete(id, pageUrl)
     if (!project) return { card: null, commit: hash, warning: '任务没有对应仓库，未回填任务卡' }

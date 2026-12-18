@@ -89,13 +89,30 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
       await afterChange()
     } catch (e) {
       toast.error(e, commit ? '提交失败，未修改 multica 状态' : '标记完成失败')
+      if (commit) {
+        void Promise.all([
+          qc.invalidateQueries({ queryKey: qk.gitChanges(repo.id) }),
+          qc.invalidateQueries({ queryKey: ['gitDiff', repo.id] }),
+          refreshStatus(qc, repo.id)
+        ])
+      }
     }
     setBusy(false)
   }
 
   return (
     <div className="review">
-      <h3>审查</h3>
+      <div className="card-head-inline">
+        <h3>审查</h3>
+        <button
+          className="btn btn-small btn-ghost"
+          type="button"
+          disabled={busy || changes.isFetching}
+          onClick={() => void changes.refetch()}
+        >
+          {changes.isFetching ? '刷新中…' : '刷新改动'}
+        </button>
+      </div>
       <p className="hint">智能体直接修改工作区，下面的改动可能包含其他任务或手工修改，提交前请逐个确认。</p>
       {changes.isPending && <p className="hint">读取改动…</p>}
       {changes.isError && <p className="error-text">{changes.error.message}</p>}
