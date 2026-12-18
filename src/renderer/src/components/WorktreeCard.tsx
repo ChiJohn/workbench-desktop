@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import type { ReportWriter } from '../../../shared/types'
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import type { GitStashEntry, ReportWriter, WorktreeChange } from '../../../shared/types'
 import { api, unwrap } from '../api'
-import { qk, refreshStatus, useGitChanges, useGitDiff, useGitStashes } from '../queries'
+import { qk, useGitDiff } from '../queries'
 import { toast } from '../stores/toast'
-import { CollapsibleCard, useCardOpen } from './CollapsibleCard'
 import { DiffView } from './DiffView'
 import { WRITER_OPTIONS } from './ReportsPage'
 
@@ -29,17 +28,17 @@ export function saveCommitWriter(writer: ReportWriter): void {
 
 interface Props {
   projectId: string
-  changeCount?: number
+  active: boolean
+  changes: UseQueryResult<WorktreeChange[]>
+  stashes: UseQueryResult<GitStashEntry[]>
+  onRefresh(): Promise<void>
 }
 
-export function WorktreeCard({ projectId, changeCount }: Props) {
+export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }: Props) {
   const qc = useQueryClient()
-  const open = useCardOpen('worktree')
-  const changes = useGitChanges(open ? projectId : null)
-  const stashes = useGitStashes(projectId, open)
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
-  const diff = useGitDiff(projectId, open ? viewing : null)
+  const diff = useGitDiff(projectId, active ? viewing : null)
   const [commitMsg, setCommitMsg] = useState('')
   const [writer, setWriter] = useState<ReportWriter>(loadCommitWriter)
   const [stashNote, setStashNote] = useState<string | null>(null)
@@ -61,7 +60,6 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
 
   const chosen = files.filter((f) => selected?.has(f.path)).map((f) => f.path)
   const allSelected = files.length > 0 && chosen.length === files.length
-  const visibleCount = changes.data ? files.length : (changeCount ?? 0)
 
   const toggleFile = (path: string) => {
     const next = new Set(selected ?? [])
@@ -75,15 +73,7 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
     else setSelected(new Set(files.map((f) => f.path)))
   }
 
-  const refreshAll = async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: qk.gitChanges(projectId) }),
-      qc.invalidateQueries({ queryKey: qk.gitStashes(projectId) }),
-      qc.invalidateQueries({ queryKey: ['gitDiff', projectId] }),
-      refreshStatus(qc, projectId),
-      qc.invalidateQueries({ queryKey: ['gitHistory', projectId] })
-    ])
-  }
+  const refreshAll = onRefresh
 
   const generateAiCommitMsg = async () => {
     if (generatingMsg || busy || chosen.length === 0) return
@@ -189,39 +179,19 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
   }
 
   return (
-    <CollapsibleCard
-      storageKey="worktree"
-      title="本地改动与贮藏"
-      badges={
-        <>
-          {visibleCount > 0 && <span className="task-status st-doing">改动 {visibleCount}</span>}
-          {stashList.length > 0 && <span className="task-status st-todo">贮藏 {stashList.length}</span>}
-        </>
-      }
-      actions={
-        <>
-          {files.length > 0 && (
-            <button className="btn btn-small btn-ghost" type="button" onClick={toggleAll}>
-              {allSelected ? '取消全选' : '全选'}
-            </button>
-          )}
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={changes.isFetching || stashes.isFetching}
-            onClick={() => void refreshAll()}
-          >
-            {changes.isFetching ? '刷新中…' : '刷新'}
-          </button>
-        </>
-      }
-    >
+    <>
       {changes.isPending && <p className="hint">读取本地改动…</p>}
       {changes.isError && <p className="error-text">{changes.error.message}</p>}
       {changes.data && files.length === 0 && <p className="muted">工作区干净，没有未提交的改动。</p>}
 
       {files.length > 0 && (
         <>
+          <div className="worktree-list-bar">
+            <span className="hint">已勾选 {chosen.length} / {files.length} 个文件</span>
+            <button className="btn btn-small btn-ghost" type="button" onClick={toggleAll}>
+              {allSelected ? '取消全选' : '全选'}
+            </button>
+          </div>
           <div className="change-list">
             {files.map((f) => {
               const isOpen = viewing === f.path
@@ -391,6 +361,6 @@ export function WorktreeCard({ projectId, changeCount }: Props) {
           </div>
         </div>
       )}
-    </CollapsibleCard>
+    </>
   )
 }

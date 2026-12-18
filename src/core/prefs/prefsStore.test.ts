@@ -78,6 +78,13 @@ describe('PrefsStore', () => {
     expect(next.multica).toEqual({ workspaceId: 'w1', lastAgentId: 'ag', projectMap: { p2: 'b' } })
   })
 
+  it('merges per-project directory modes and drops a cleared override', () => {
+    const store = new PrefsStore(file, defaults)
+    store.update({ multica: { localDirectoryMode: 'in_place', localDirectoryModes: { p1: 'worktree', p2: 'in_place' } } })
+    const next = store.update({ multica: { localDirectoryModes: { p1: '' } } })
+    expect(next.multica).toEqual({ localDirectoryMode: 'in_place', localDirectoryModes: { p2: 'in_place' }, projectMap: {} })
+  })
+
   it('merges report notes per key and reminder settings field by field', () => {
     const store = new PrefsStore(file, defaults)
     store.update({ report: { writer: 'cursor', notes: { 'weekly:2026-10-17': '周会', 'daily:2026-10-23': 'x' }, reminders: { daily: '18:00' } } })

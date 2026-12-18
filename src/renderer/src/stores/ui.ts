@@ -35,8 +35,12 @@ interface UiState {
   prevLogDock: 'bottom' | 'right' | 'left'
   /** 日志面板当前选中的标签 */
   logTab: { kind: 'run' | 'shell'; id: string } | null
+  lastShellId: string | null
   /** 任务页选中的单子 key */
   taskKey: string | null
+  taskTab: 'tapd' | 'local'
+  localTaskTarget: { id: string } | null
+  todoTarget: { id: string } | null
   /** 内嵌 Multica 当前打开的任务编号，例如 JINB-1 */
   issueId: string | null
   /** 打开 Multica 之前的工作区。关闭或 Esc 时回到那里；null 表示当时没有别的工作区 */
@@ -71,6 +75,9 @@ interface UiState {
   setLogDock(dock: LogDock): void
   setLogTab(tab: { kind: 'run' | 'shell'; id: string } | null): void
   setTaskKey(key: string | null): void
+  setTaskTab(tab: 'tapd' | 'local'): void
+  openLocalTask(id: string): void
+  focusTodo(id: string): void
   setIssueId(id: string | null): void
   dismissIssuePanel(): void
   showIssuePanel(): void
@@ -103,16 +110,37 @@ interface UiState {
   /** 模块折叠状态：key → 是否收起 */
   collapsedCards: Record<string, boolean>
   toggleCard(key: string, defaultOpen?: boolean): void
+  /** 左侧项目栏是否收起 */
+  sidebarCollapsed: boolean
+  toggleSidebar(): void
+  assistantOpen: boolean
+  setAssistantOpen(open: boolean): void
+  toggleAssistant(): void
+  stickyOpen: boolean
+  setStickyOpen(open: boolean): void
+  toggleSticky(): void
   /** 命令面板，默认 Ctrl+P */
   commandOpen: boolean
   setCommandOpen(open: boolean): void
   /** 快捷键或命令面板打开的 vault 搜索 */
   vaultSearchOpen: boolean
   setVaultSearchOpen(open: boolean): void
+  /** 当前工作区面板铺满窗口。没有打开的面板时为关。 */
+  workspaceFullscreen: boolean
+  toggleWorkspaceFullscreen(): void
 }
 
 const COLLAPSED_STORAGE_KEY = 'wb.collapsedCards'
+const SIDEBAR_STORAGE_KEY = 'wb.sidebarCollapsed'
 const LOG_DOCK_STORAGE_KEY = 'wb.logDock'
+
+function loadSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 function loadLogDock(): LogDock {
   try {
@@ -147,6 +175,12 @@ function landed(state: { workspace: WorkspaceId | null; returnWorkspace: Workspa
   return { ...next, returnWorkspace: multicaEntryBack(state.workspace, state.returnWorkspace, next.workspace) }
 }
 
+/** 面板关掉之后退出全屏，避免空面板继续盖住窗口。 */
+function settle(state: UiState, next: WorkspaceNav) {
+  const landedState = landed(state, next)
+  return landedState.workspace ? landedState : { ...landedState, workspaceFullscreen: false }
+}
+
 export const useUi = create<UiState>((set) => ({
   projectId: null,
   workspace: null,
@@ -162,30 +196,34 @@ export const useUi = create<UiState>((set) => ({
   logDock: loadLogDock(),
   prevLogDock: 'bottom',
   logTab: null,
+  lastShellId: null,
   taskKey: null,
+  taskTab: 'tapd',
+  localTaskTarget: null,
+  todoTarget: null,
   issueId: null,
   returnWorkspace: null,
   dismissedIssueId: null,
   multicaUrl: null,
   multicaNav: 0,
-  openWorkspace: (id) => set((state) => landed(state, openWorkspace(navOf(state), id))),
+  openWorkspace: (id) => set((state) => settle(state, openWorkspace(navOf(state), id))),
   toggleWorkspace: (id) =>
     set((state) => {
       if (!state.settingsOpen && state.workspace === 'multica' && id === 'multica') {
-        return landed(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))
+        return settle(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))
       }
-      return landed(state, toggleWorkspace(navOf(state), id))
+      return settle(state, toggleWorkspace(navOf(state), id))
     }),
   closeWorkspace: () =>
-    set((state) => landed(state, state.workspace === 'multica' ? closeMulticaWorkspace(navOf(state), state.returnWorkspace) : closeWorkspace(navOf(state)))),
+    set((state) => settle(state, state.workspace === 'multica' ? closeMulticaWorkspace(navOf(state), state.returnWorkspace) : closeWorkspace(navOf(state)))),
   focusProject: (id) => set((state) => focusProject(navOf(state), id)),
   clickProject: (id) => set((state) => clickProject(navOf(state), id)),
-  showOverview: () => set((state) => landed(state, showOverview(navOf(state)))),
+  showOverview: () => set((state) => settle(state, showOverview(navOf(state)))),
   clearProject: () => set((state) => clearProject(navOf(state))),
   openSettings: () => set((state) => openSettings(navOf(state))),
   closeSettings: () => set((state) => closeSettings(navOf(state))),
   toggleSettings: () => set((state) => toggleSettings(navOf(state))),
-  escapeWorkspace: () => set((state) => landed(state, escapeWorkspace(navOf(state), state.returnWorkspace))),
+  escapeWorkspace: () => set((state) => settle(state, escapeWorkspace(navOf(state), state.returnWorkspace))),
   setSearch: (search) => set({ search }),
   setLogOpen: (logOpen) =>
     set((state) => ({
@@ -207,8 +245,15 @@ export const useUi = create<UiState>((set) => ({
       }
       return { logDock: resolved, prevLogDock, logOpen: true }
     }),
-  setLogTab: (logTab) => set({ logTab }),
-  setTaskKey: (taskKey) => set({ taskKey }),
+  setLogTab: (logTab) => set(logTab?.kind === 'shell' ? { logTab, lastShellId: logTab.id } : { logTab }),
+  setTaskKey: (taskKey) => set(taskKey ? { taskKey, taskTab: 'tapd' } : { taskKey }),
+  setTaskTab: (taskTab) => set({ taskTab }),
+  openLocalTask: (id) => set((state) => ({
+    ...settle(state, openWorkspace(navOf(state), 'tasks')),
+    taskTab: 'local',
+    localTaskTarget: { id }
+  })),
+  focusTodo: (id) => set({ stickyOpen: true, todoTarget: { id } }),
   setIssueId: (issueId) =>
     set((state) => ({
       issueId,
@@ -216,10 +261,10 @@ export const useUi = create<UiState>((set) => ({
     })),
   dismissIssuePanel: () => set((state) => ({ dismissedIssueId: state.issueId })),
   showIssuePanel: () => set({ dismissedIssueId: null }),
-  closeMultica: () => set((state) => landed(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))),
+  closeMultica: () => set((state) => settle(state, closeMulticaWorkspace(navOf(state), state.returnWorkspace))),
   openIssue: (identifier, url) =>
     set((state) => ({
-      ...landed(state, openWorkspace(navOf(state), 'multica')),
+      ...settle(state, openWorkspace(navOf(state), 'multica')),
       issueId: identifier,
       dismissedIssueId: null,
       ...(url ? { multicaUrl: url } : {}),
@@ -229,17 +274,17 @@ export const useUi = create<UiState>((set) => ({
     set((state) => {
       const issueId = url ? multicaIssueKeyFromUrl(url) : state.issueId
       return {
-        ...landed(state, openWorkspace(navOf(state), 'multica')),
+        ...settle(state, openWorkspace(navOf(state), 'multica')),
         ...(url ? { multicaUrl: url, issueId, multicaNav: state.multicaNav + 1 } : {}),
         dismissedIssueId: issueId && issueId === state.dismissedIssueId ? state.dismissedIssueId : null
       }
     }),
   openApifox: (url) =>
     set((state) => ({
-      ...landed(state, openWorkspace(navOf(state), 'apifox')),
+      ...settle(state, openWorkspace(navOf(state), 'apifox')),
       ...(url ? { apifoxUrl: url, apifoxNav: state.apifoxNav + 1 } : {})
     })),
-  closeApifox: () => set((state) => closeWorkspace(navOf(state))),
+  closeApifox: () => set((state) => settle(state, closeWorkspace(navOf(state)))),
   setApifoxPage: (apifoxPageUrl, apifoxTitle) => set({ apifoxPageUrl, apifoxTitle }),
   setApifoxApi: (apifoxApi) => set({ apifoxApi }),
   deposit: null,
@@ -266,8 +311,27 @@ export const useUi = create<UiState>((set) => ({
       }
       return { collapsedCards: next }
     }),
+  assistantOpen: false,
+  setAssistantOpen: (assistantOpen) => set({ assistantOpen }),
+  toggleAssistant: () => set((state) => ({ assistantOpen: !state.assistantOpen })),
+  stickyOpen: false,
+  setStickyOpen: (stickyOpen) => set({ stickyOpen }),
+  toggleSticky: () => set((state) => ({ stickyOpen: !state.stickyOpen })),
+  sidebarCollapsed: loadSidebarCollapsed(),
+  toggleSidebar: () =>
+    set((state) => {
+      const sidebarCollapsed = !state.sidebarCollapsed
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0')
+      } catch {
+        // ignore storage errors
+      }
+      return { sidebarCollapsed }
+    }),
   commandOpen: false,
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   vaultSearchOpen: false,
-  setVaultSearchOpen: (vaultSearchOpen) => set({ vaultSearchOpen })
+  setVaultSearchOpen: (vaultSearchOpen) => set({ vaultSearchOpen }),
+  workspaceFullscreen: false,
+  toggleWorkspaceFullscreen: () => set((state) => ({ workspaceFullscreen: Boolean(state.workspace) && !state.workspaceFullscreen }))
 }))

@@ -24,7 +24,7 @@ const SPECS: Record<ReadTool | WriteTool, Spec> = {
   repoStatus: { label: '仓库状态', kind: 'read', hint: '参数 {"project":"项目名或 id"}。返回分支、改动数、领先/落后、最近提交' },
   tapdSummary: { label: 'TAPD 摘要', kind: 'read', hint: '未完成单按状态计数。无参数，不含令牌' },
   multicaSummary: { label: '智能体摘要', kind: 'read', hint: '当前工作区未完成任务计数，并列出待审查标题。无参数，不含令牌' },
-  knowledgeSearch: { label: '知识搜索', kind: 'read', hint: '参数 {"query":"关键词","project":"可选项目名"}' },
+  knowledgeSearch: { label: '知识搜索', kind: 'read', hint: '参数 {"query":"关键词","project":"可选项目名"}。页面路径和接口写在该项目的检索.md' },
   selection: { label: '当前选中', kind: 'read', hint: '当前页面、选中的项目和单子。无参数' },
   openProject: { label: '打开项目', kind: 'write', hint: '参数 {"project":"项目名","opener":"cursor|terminal|explorer"}' },
   gitFetch: { label: 'git fetch', kind: 'write', hint: '参数 {"project":"项目名"}。只拉取远程引用，不改分支' },

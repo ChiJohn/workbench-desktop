@@ -434,7 +434,9 @@ describe('MulticaService.syncProjects', () => {
     ]
     const f = fakeCli({
       ...baseRoutes(),
-      'project create': () => ({ id: 'p3', title: '驴充充小程序' })
+      'project create': () => ({ id: 'p3', title: '驴充充小程序' }),
+      'project resource list': () => [],
+      'project resource add': () => ({ id: 'res' })
     })
     const s = new MulticaService(f.cli, { repos: () => repos, prefs: () => ({}) })
     const result = await s.syncProjects()
@@ -442,9 +444,53 @@ describe('MulticaService.syncProjects', () => {
     expect(result.updated).toEqual([])
     expect(result.unchanged).toBe(1)
     expect(result.failed).toEqual([])
+    expect(result.directories).toEqual({ added: 2, updated: 0, unchanged: 0 })
     const create = f.calls.find((c) => c.args[1] === 'create')
     expect(create?.workspaceId).toBe('w1')
     expect(create?.args).toEqual(['project', 'create', '--title', '驴充充小程序', '--description', '代码仓库目录：D:\\job\\code\\lvcc'])
+    const added = f.calls.filter((call) => call.args[1] === 'resource' && call.args[2] === 'add')
+    expect(added.map((call) => call.args.at(-1))).toEqual(['in_place', 'in_place'])
+  })
+
+  it('updates an attached directory when the selected mode is worktree', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'project resource list': () => [
+        {
+          id: 'res1',
+          resource_type: 'local_directory',
+          resource_ref: { local_path: REPOS[0].repoPath, daemon_id: 'd1', execution_mode: 'in_place' }
+        }
+      ],
+      'project resource update': () => ({ id: 'res1' })
+    })
+    const s = new MulticaService(f.cli, { repos: () => REPOS, prefs: () => ({ localDirectoryMode: 'worktree' }) })
+    const result = await s.syncProjects()
+    expect(result.directories).toEqual({ added: 0, updated: 1, unchanged: 0 })
+    const update = f.calls.find((call) => call.args[2] === 'update')
+    expect(update?.args).toContain('worktree')
+    expect(update?.args).toContain('res1')
+  })
+
+  it('uses a per-project mode and leaves the default for projects without one', async () => {
+    const f = fakeCli({
+      ...baseRoutes(),
+      'project resource list': () => [
+        {
+          id: 'res1',
+          resource_type: 'local_directory',
+          resource_ref: { local_path: REPOS[0].repoPath, daemon_id: 'd1', execution_mode: 'in_place' }
+        }
+      ],
+      'project resource update': () => ({ id: 'res1' })
+    })
+    const s = new MulticaService(f.cli, {
+      repos: () => REPOS,
+      prefs: () => ({ localDirectoryModes: { p1: 'worktree' } })
+    })
+    const result = await s.syncProjects()
+    expect(result.directories).toEqual({ added: 0, updated: 1, unchanged: 0 })
+    expect(f.calls.find((call) => call.args[2] === 'update')?.args).toContain('worktree')
   })
 
   it('reads projects from the profile that serves the embedded page', async () => {

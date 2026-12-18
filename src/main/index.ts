@@ -1,12 +1,14 @@
-import { app, BrowserWindow, dialog, Menu, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { DEFAULT_ASSISTANT_HOTKEY, DEFAULT_TODO_HOTKEY } from '../shared/accelerator'
-import { Events } from '../shared/ipc'
+import { Channels, Events } from '../shared/ipc'
+import { commandWindowBounds, COMMAND_WINDOW_NAME, DEFAULT_GLOBAL_COMMAND_HOTKEY } from '../shared/commandWindow'
 import { isCompanyApifoxUrl } from '../shared/apifoxWeb'
 import { isEmbeddableMulticaUrl, isExternalAuthUrl, isMulticaAppPage, multicaIssueKeyFromUrl, multicaPanelUrl, multicaProjectIdFromUrl } from '../shared/multicaWeb'
 import { REPORT_KIND_LABELS } from '../shared/reportPeriod'
 import type { ReportKind, TapdItem } from '../shared/types'
 import { resolveCliPath } from '../core/multica/multicaCli'
+import { AppError, wrap } from '../core/result'
 import { HotkeyManager } from './hotkey'
 import { createAppIcon } from './icon'
 import { LocalDaemonKeeper } from './localDaemon'
@@ -16,17 +18,21 @@ import { KnowledgeController } from './knowledge'
 import { ProjectAdmin } from '../core/registry/projectAdmin'
 import { RepoClone } from '../core/registry/repoClone'
 import { ReportReminder } from './reportReminder'
+import { LookupSchedule } from './lookupSchedule'
+import { writeProjectLookup } from '../core/lookup/scanRepo'
 import { createServices, ensureWechatCli } from './services'
 import { TapdPoller } from './tapdPoller'
 import { createTray } from './tray'
 import { stopOcrService } from './paddleRecognize'
 import { ApifoxPanel } from './apifoxView'
 import { MulticaPanel } from './multicaView'
+import { trackFloatWindow } from './floatWindows'
 
 let win: BrowserWindow | null = null
 let quitting = false
 let multicaWebUrl: () => string | undefined = () => undefined
 let multicaPanel: MulticaPanel | null = null
+let commandWindow: BrowserWindow | null = null
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -54,7 +60,42 @@ function createWindow(): BrowserWindow {
     e.preventDefault()
     window.hide()
   })
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === COMMAND_WINDOW_NAME) {
+      if (url !== 'about:blank' || commandWindow) return { action: 'deny' }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          ...commandWindowBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea),
+          frame: false,
+          show: false,
+          alwaysOnTop: true,
+          skipTaskbar: true,
+          resizable: false,
+          backgroundColor: '#14161b',
+          webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+        }
+      }
+    }
+    if (frameName?.startsWith('wb-float-')) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: window,
+          frame: false,
+          transparent: true,
+          show: false,
+          skipTaskbar: true,
+          resizable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          thickFrame: false,
+          backgroundColor: '#00000000',
+          webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+        }
+      }
+    }
     if (isExternalAuthUrl(url) && multicaPanel?.loadIfShown(url)) return { action: 'deny' }
     if (isEmbeddableMulticaUrl(url, multicaWebUrl())) {
       window.webContents.send(Events.multicaOpen, url)
@@ -66,6 +107,17 @@ function createWindow(): BrowserWindow {
     }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url)
     return { action: 'deny' }
+  })
+  window.webContents.on('did-create-window', (child, details) => {
+    if (details.frameName === COMMAND_WINDOW_NAME) {
+      commandWindow = child
+      child.webContents.on('will-navigate', (event) => event.preventDefault())
+      child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      child.on('closed', () => {
+        if (commandWindow === child) commandWindow = null
+      })
+    }
+    if (details.frameName?.startsWith('wb-float-')) trackFloatWindow(details.frameName, child)
   })
   window.webContents.on('will-navigate', (e, url) => {
     e.preventDefault()
@@ -80,7 +132,7 @@ function createWindow(): BrowserWindow {
     if (isMainFrame || !isMulticaAppPage(url)) return
     const projectId = multicaProjectIdFromUrl(url)
     if (projectId) window.webContents.send(Events.multicaProject, projectId)
-    window.webContents.send(Events.multicaIssue, multicaIssueKeyFromUrl(url))
+    window.webContents.send(Events.multicaIssue, { identifier: multicaIssueKeyFromUrl(url), url })
   }
   window.webContents.on('did-frame-navigate', (_event, url, _code, _text, isMainFrame) => followMulticaPage(url, isMainFrame))
   window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => followMulticaPage(url, isMainFrame))
@@ -148,6 +200,19 @@ function bootstrap(): void {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
   hotkey.setHandler('window', toggleWindow)
+  hotkey.setHandler('commandSearch', () => send(Events.commandSearchToggle))
+  ipcMain.handle(Channels.commandWindowShow, (event) => wrap(() => {
+    if (event.sender !== win?.webContents || !commandWindow || commandWindow.isDestroyed()) {
+      throw new AppError('COMMAND_WINDOW_UNAVAILABLE', '无法打开搜索浮窗')
+    }
+    commandWindow.show()
+    commandWindow.focus()
+    return null
+  }))
+  ipcMain.handle(Channels.commandWindowRevealMain, (event) => wrap(() => {
+    if (event.sender === win?.webContents) showWindow()
+    return null
+  }))
   hotkey.setHandler('vaultSearch', () => {
     showWindow()
     send(Events.vaultSearchOpen)
@@ -210,6 +275,25 @@ function bootstrap(): void {
     notify: (kind) => notifyReport(kind, send)
   })
   reminder.start()
+  const lookupSchedule = new LookupSchedule({
+    prefs: () => services.prefs.get().lookup,
+    projects: async () => (await services.registry.current()).projects,
+    write: (project, today) =>
+      writeProjectLookup({
+        vaultPath: services.prefs.get().vaultPath,
+        projectName: project.name,
+        obsidianLink: project.obsidianLink,
+        repoPath: project.repoPath,
+        today
+      }),
+    markRan: (today) => services.prefs.update({ lookup: { lastRun: today } }),
+    notify: (updated, failed) => {
+      if (!Notification.isSupported()) return
+      const failedText = failed ? `，${failed} 个失败` : ''
+      new Notification({ title: '检索已更新', body: `${updated} 个项目${failedText}` }).show()
+    }
+  })
+  lookupSchedule.start()
 
   services.registry.load().catch(() => undefined)
   services.registry.watch()
@@ -223,6 +307,7 @@ function bootstrap(): void {
   const hotkeyErrors: string[] = []
   for (const [id, accelerator, label] of [
     ['window', saved.hotkey, '唤起窗口'],
+    ['commandSearch', saved.globalCommandHotkey ?? DEFAULT_GLOBAL_COMMAND_HOTKEY, '全局命令搜索'],
     ['vaultSearch', saved.vaultSearchHotkey ?? 'CommandOrControl+Shift+K', 'Vault 搜索'],
     ['todo', saved.todoHotkey ?? DEFAULT_TODO_HOTKEY, '新建待办'],
     ['assistant', saved.assistantHotkey ?? DEFAULT_ASSISTANT_HOTKEY, '唤起助手']
@@ -270,6 +355,7 @@ function bootstrap(): void {
     localDaemon.stop()
     poller.stop()
     reminder.stop()
+    lookupSchedule.stop()
     report.cancel()
     hotkey.dispose()
     services.registry.unwatch()

@@ -5,6 +5,7 @@ import type { MulticaLocalCatalog, Prefs, TodoItem } from '../../../shared/types
 import { api, unwrap } from '../api'
 import { qk, noteLinkedClose, useMulticaLocalCatalog, useOpenMulticaIssue, useRegistry } from '../queries'
 import { toast } from '../stores/toast'
+import { useUi } from '../stores/ui'
 import { FilterSelect } from './FilterSelect'
 import { TerminalDispatchDialog } from './TerminalDispatchDialog'
 
@@ -16,6 +17,9 @@ export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTi
   const registry = useRegistry()
   const openIssue = useOpenMulticaIssue()
   const [items, setItems] = useState<TodoItem[]>([])
+  const target = useUi((s) => s.todoTarget)
+  const targetRow = useRef<HTMLDivElement>(null)
+  const targetExists = items.some((item) => item.id === target?.id)
   const [draft, setDraft] = useState('')
   const draftRef = useRef<HTMLInputElement>(null)
   const [dispatching, setDispatching] = useState<TodoItem | null>(null)
@@ -26,6 +30,10 @@ export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTi
   useEffect(() => {
     void reload().catch((e) => toast.error(e, '读取待办失败'))
   }, [])
+
+  useEffect(() => {
+    if (targetExists) targetRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [target, targetExists])
 
   useEffect(() => {
     if (!composeTick) return
@@ -67,7 +75,11 @@ export function TodoPanel({ prefs, composeTick = 0 }: { prefs?: Prefs; composeTi
       <div className="todo-list">
         {items.length === 0 && <p className="hint">还没有待办</p>}
         {items.map((item) => (
-          <div key={item.id} className={`todo-row${item.done ? ' done' : ''}`}>
+          <div
+            key={item.id}
+            ref={item.id === target?.id ? targetRow : undefined}
+            className={`todo-row${item.done ? ' done' : ''}${item.id === target?.id ? ' command-target-row' : ''}`}
+          >
             <input type="checkbox" checked={item.done} onChange={() => toggle(item.id)} />
             <span className="todo-text" title={item.text}>
               {item.text}

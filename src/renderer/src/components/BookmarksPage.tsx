@@ -54,7 +54,7 @@ export function BookmarksPage({ links }: { links?: QuickLink[] }) {
     <div className="page">
       <div className="page-header">
         <h1>收藏</h1>
-        <span className="hint">{list.length} 个链接。钉住的会出现在侧栏。</span>
+        <span className="hint">{list.length} 个链接</span>
       </div>
       <form
         className="bookmark-add"
@@ -78,13 +78,6 @@ export function BookmarksPage({ links }: { links?: QuickLink[] }) {
               <button className="bookmark-open" type="button" title={link.url} onClick={() => void open(link.url)}>
                 <span className="strong">{link.name}</span>
                 <span className="muted mono ellipsis">{link.url}</span>
-              </button>
-              <button
-                className={`btn btn-small${link.pinned === false ? '' : ' bookmark-pinned'}`}
-                type="button"
-                onClick={() => write(list.map((item) => (item.url === link.url ? { ...item, pinned: item.pinned === false } : item)))}
-              >
-                {link.pinned === false ? '钉在侧栏' : '已钉住'}
               </button>
               <button className="btn btn-small" type="button" onClick={() => write(list.filter((item) => item.url !== link.url))}>
                 删除

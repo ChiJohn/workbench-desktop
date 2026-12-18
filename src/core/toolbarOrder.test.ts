@@ -5,6 +5,8 @@ describe('toolbar order', () => {
   it('fills missing buttons and drops unknown ones', () => {
     expect(normalizeToolbarOrder(['settings', 'nope', 'settings', 'tasks'])).toEqual([
       'settings',
+      'assistant',
+      'sticky',
       'tasks',
       'multica',
       'apifox',

@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import type { CommitFileChange } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { localTime } from '../format'
-import { CollapsibleCard, useCardOpen } from './CollapsibleCard'
 import { DiffView } from './DiffView'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -19,10 +18,10 @@ const STATUS_LABEL: Record<string, string> = {
 interface Props {
   projectId: string
   branch: string | null
+  active: boolean
 }
 
-export function HistoryCard({ projectId, branch }: Props) {
-  const open = useCardOpen('history')
+export function HistoryPanel({ projectId, branch, active }: Props) {
   const [refName, setRefName] = useState(branch ?? 'HEAD')
   const [authorDraft, setAuthorDraft] = useState('')
   const [author, setAuthor] = useState('')
@@ -51,7 +50,7 @@ export function HistoryCard({ projectId, branch }: Props) {
   const refs = useQuery({
     queryKey: ['gitHistoryRefs', projectId],
     queryFn: () => unwrap(api.git.historyRefs(projectId)),
-    enabled: open,
+    enabled: active,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false
@@ -63,7 +62,7 @@ export function HistoryCard({ projectId, branch }: Props) {
       unwrap(api.git.history(projectId, { ref: refName, author, path: file ?? undefined, skip: pageParam, limit: 40 })),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.hasMore ? pages.reduce((count, page) => count + page.commits.length, 0) : undefined),
-    enabled: open && Boolean(refName),
+    enabled: active && Boolean(refName),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false
@@ -72,14 +71,14 @@ export function HistoryCard({ projectId, branch }: Props) {
   const files = useQuery({
     queryKey: ['gitCommitFiles', projectId, openCommit ?? ''],
     queryFn: () => unwrap(api.git.commitFiles(projectId, openCommit as string)),
-    enabled: open && !file && Boolean(openCommit),
+    enabled: active && !file && Boolean(openCommit),
     retry: false
   })
 
   const diff = useQuery({
     queryKey: ['gitFileDiff', projectId, diffCommit ?? '', file ?? ''],
     queryFn: () => unwrap(api.git.fileDiff(projectId, diffCommit as string, file as string)),
-    enabled: open && Boolean(file) && Boolean(diffCommit),
+    enabled: active && Boolean(file) && Boolean(diffCommit),
     retry: false
   })
 
@@ -108,7 +107,7 @@ export function HistoryCard({ projectId, branch }: Props) {
   }
 
   return (
-    <CollapsibleCard storageKey="history" title="提交历史">
+    <>
       <div className="history-tools">
         <select className="repo-select" aria-label="查看分支" value={refName} onChange={(e) => chooseRef(e.target.value)}>
           {localOptions.length > 0 && (
@@ -185,7 +184,7 @@ export function HistoryCard({ projectId, branch }: Props) {
           {history.isFetchingNextPage ? '加载中…' : '加载更多'}
         </button>
       )}
-    </CollapsibleCard>
+    </>
   )
 }
 

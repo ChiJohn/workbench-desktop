@@ -118,6 +118,6 @@ export class MulticaPanel {
     if (!isMulticaAppPage(url)) return
     const projectId = multicaProjectIdFromUrl(url)
     if (projectId) this.send(Events.multicaProject, projectId)
-    this.send(Events.multicaIssue, multicaIssueKeyFromUrl(url))
+    this.send(Events.multicaIssue, { identifier: multicaIssueKeyFromUrl(url), url })
   }
 }

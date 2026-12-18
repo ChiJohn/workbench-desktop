@@ -1,12 +1,13 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import type { MulticaWebProjects, RegistryResult, ReleaseJob, ShellOutputEvent } from '../../shared/types'
+import type { MulticaIssueDetail, MulticaWebProjects, RegistryResult, ReleaseJob, ShellOutputEvent } from '../../shared/types'
 import { extractLocalUrl } from '../../core/runner/localUrl'
 import { api, unwrap } from './api'
 import { formatBytes } from './format'
 import { qk } from './queries'
 import { useReleases } from './stores/releases'
 import { useKnowledge } from './stores/knowledge'
+import { useRecentWork } from './stores/recentWork'
 import { useReport } from './stores/report'
 import { useRuns } from './stores/runs'
 import { useShells } from './stores/shells'
@@ -118,9 +119,13 @@ export function useGlobalEvents(): void {
         skipNextProjectLink()
         useUi.getState().focusProject(repoId)
       }),
-      api.on.multicaIssue((identifier) => {
-        if (useUi.getState().issueId === identifier) return
-        useUi.getState().setIssueId(identifier)
+      api.on.multicaIssue(({ identifier, url }) => {
+        const ui = useUi.getState()
+        if (identifier && ui.workspace === 'multica' && !ui.settingsOpen) {
+          const detail = qc.getQueryData<MulticaIssueDetail>(qk.multicaIssue(identifier, new URL(url).origin))
+          useRecentWork.getState().record({ kind: 'multica', id: identifier, url, title: detail?.issue.title })
+        }
+        if (ui.issueId !== identifier) ui.setIssueId(identifier)
       }),
       api.on.reportOpen((kind) => {
         useReport.getState().open(kind)

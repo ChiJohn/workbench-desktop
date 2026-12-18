@@ -1,19 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Prefs } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { toast } from '../stores/toast'
-import { useFabDrag } from '../useFabDrag'
+import { useUi } from '../stores/ui'
+import { placePanel } from '../../../shared/fabPosition'
+import { FloatHost, useFloatWindow } from './useFloatWindow'
 import { TodoPanel } from './TodoPanel'
 
 const SAVE_DELAY = 1500
 
 export function StickyNote({ prefs }: { prefs?: Prefs }) {
-  const [open, setOpen] = useState(false)
+  const open = useUi((s) => s.stickyOpen)
+  const setOpen = useUi((s) => s.setStickyOpen)
+  const todoTarget = useUi((s) => s.todoTarget)
   const [tab, setTab] = useState<'note' | 'todo'>('note')
   const [composeTick, setComposeTick] = useState(0)
   const [text, setText] = useState('')
   const [dirty, setDirty] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const float = useFloatWindow('sticky', open)
+
+  useEffect(() => {
+    if (todoTarget) setTab('todo')
+  }, [todoTarget])
 
   const load = useCallback(async () => {
     const content = await unwrap(api.stickyNote.read())
@@ -51,11 +60,15 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.modal-mask')) setOpen(false)
+      const root = float.body?.ownerDocument ?? document
+      if (e.key === 'Escape' && !root.querySelector('.modal-mask')) setOpen(false)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+    const hosts = new Set<Window>([window])
+    const child = float.body?.ownerDocument.defaultView
+    if (child) hosts.add(child)
+    hosts.forEach((host) => host.addEventListener('keydown', onKey))
+    return () => hosts.forEach((host) => host.removeEventListener('keydown', onKey))
+  }, [open, float.body])
 
   useEffect(
     () =>
@@ -67,7 +80,30 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
     []
   )
 
-  const drag = useFabDrag('wb.fab.sticky', open, tab)
+  const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!open) return
+    const update = () => {
+      const node = document.querySelector('[data-tool="sticky"]')
+      if (!(node instanceof HTMLElement)) return
+      const box = node.getBoundingClientRect()
+      const width = 320
+      const height = 360
+      const origin = placePanel({ x: box.left, y: box.top }, { w: width, h: height }, { w: window.innerWidth, h: window.innerHeight }, box.width, undefined, undefined, box.height)
+      const rect = { x: origin.x, y: origin.y, width, height }
+      setAnchor((current) => (current && current.x === rect.x && current.y === rect.y && current.width === rect.width && current.height === rect.height ? current : rect))
+      float.place(rect)
+    }
+    update()
+    const bar = document.querySelector('.toolbar-actions')
+    const observer = new MutationObserver(update)
+    if (bar) observer.observe(bar, { childList: true })
+    window.addEventListener('resize', update)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [open, float.body, float.place])
 
   const openInObsidian = async () => {
     const file = tab === 'todo' ? '待办.md' : '便利贴.md'
@@ -80,21 +116,18 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
 
   return (
     <>
-      <button
-        ref={drag.fabRef}
-        className={`sticky-fab${drag.dragging ? ' dragging' : ''}`}
-        style={drag.fabStyle}
-        title="便利贴，按住可拖动"
-        onPointerDown={drag.onPointerDown}
-        onClick={(event) => {
-          drag.onClick(event)
-          if (!event.defaultPrevented) setOpen(!open)
-        }}
-      >
-        <span className="sticky-fab-icon">✎</span>
-      </button>
-      {open && (
-        <div ref={drag.setPanel} className={`sticky-panel${tab === 'todo' ? ' todo' : ''}`} style={drag.panelStyle}>
+      {open && (float.body || float.failed) && (
+        <FloatHost body={float.body}>
+          <div
+            className={`sticky-panel${tab === 'todo' ? ' todo' : ''}${float.body ? ' in-float' : ''}${float.expanded ? ' anchored' : ''}`}
+            style={
+              float.body && !float.expanded
+                ? undefined
+                : anchor
+                  ? { left: anchor.x, top: anchor.y, width: anchor.width, height: anchor.height, right: 'auto', bottom: 'auto' }
+                  : undefined
+            }
+          >
           <div className="sticky-head">
             <div className="sticky-tabs">
               <button className={tab === 'note' ? 'on' : ''} onClick={() => setTab('note')}>
@@ -118,7 +151,8 @@ export function StickyNote({ prefs }: { prefs?: Prefs }) {
           ) : (
             <TodoPanel prefs={prefs} composeTick={composeTick} />
           )}
-        </div>
+          </div>
+        </FloatHost>
       )}
     </>
   )

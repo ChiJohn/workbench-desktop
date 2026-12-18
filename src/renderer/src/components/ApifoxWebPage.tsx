@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { matchesCommandQuery } from '../../../core/command/commandQuery'
 import { apifoxApiFromUrl, apifoxIssueComment, COMPANY_APIFOX_WEB_URL, type ApifoxApiRef } from '../../../shared/apifoxWeb'
 import { api, unwrap } from '../api'
 import { useMulticaPageUrl, useMulticaWebIssues } from '../queries'
+import { useRecentWork } from '../stores/recentWork'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { useEmbeddedView } from './useEmbeddedView'
+import { WorkspaceFullscreenButton } from './WorkspaceFullscreenButton'
 
 export function ApifoxWebPage({ active = true }: { active?: boolean }) {
   const url = useUi((s) => s.apifoxUrl) || COMPANY_APIFOX_WEB_URL
@@ -18,6 +20,13 @@ export function ApifoxWebPage({ active = true }: { active?: boolean }) {
   const apiRef = seen ?? apifoxApiFromUrl(pageUrl)
   const [picking, setPicking] = useState(false)
   const label = apiRef ? [apiRef.method, apiRef.path].filter(Boolean).join(' ') || apiRef.name || title || `api-${apiRef.apiId}` : pageUrl || url
+  const recentApiId = apifoxApiFromUrl(pageUrl)?.apiId
+  const recentTitle = seen?.url === pageUrl ? seen.name || [seen.method, seen.path].filter(Boolean).join(' ') : title
+  useEffect(() => {
+    if (active && recentApiId) {
+      useRecentWork.getState().record({ kind: 'apifox', id: recentApiId, url: pageUrl, title: recentTitle })
+    }
+  }, [active, recentApiId, pageUrl, recentTitle])
 
   return (
     <div className="page multica-web-page">
@@ -35,6 +44,7 @@ export function ApifoxWebPage({ active = true }: { active?: boolean }) {
         >
           {picking ? '收起' : '加到任务'}
         </button>
+        <WorkspaceFullscreenButton />
         <button className="btn btn-small btn-ghost" type="button" onClick={() => closeApifox()}>
           关闭
         </button>

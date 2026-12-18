@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { bookmarkList, prepareBookmark, sidebarLinks } from '../shared/quickLinks'
+import { bookmarkList, prepareBookmark } from '../shared/quickLinks'
 
 describe('bookmarks', () => {
-  it('keeps the default links pinned in the sidebar', () => {
-    expect(sidebarLinks(undefined).map((link) => link.name)).toEqual(['Apifox', 'Figma', 'TAPD', 'CNB'])
+  it('keeps the default links in bookmarks', () => {
+    expect(bookmarkList(undefined).map((link) => link.name)).toEqual(['Apifox', 'Figma', 'TAPD', 'CNB'])
   })
 
-  it('hides links that were unpinned', () => {
-    const links = bookmarkList(undefined).map((link, index) => (index === 0 ? { ...link, pinned: false as const } : link))
-    expect(sidebarLinks(links).map((link) => link.name)).toEqual(['Figma', 'TAPD', 'CNB'])
+  it('keeps saved bookmarks regardless of their old sidebar setting', () => {
+    const links = [
+      { name: 'Figma', url: 'https://www.figma.com', pinned: true },
+      { name: 'CNB', url: 'https://cnb.cool', pinned: false }
+    ]
+    expect(bookmarkList(links)).toEqual(links)
+    expect(bookmarkList([])).toEqual([])
   })
 
-  it('names a new link from the host and leaves it off the sidebar', () => {
+  it('names a new link from the host unless a name is given', () => {
     expect(prepareBookmark('', 'https://gitlab.example.com/group')).toEqual({
       name: 'gitlab.example.com',
-      url: 'https://gitlab.example.com/group',
-      pinned: false
+      url: 'https://gitlab.example.com/group'
     })
-    expect(prepareBookmark('公司 CNB', 'https://cnb.example.com')).toMatchObject({ name: '公司 CNB', pinned: false })
+    expect(prepareBookmark('公司 CNB', 'https://cnb.example.com')).toMatchObject({ name: '公司 CNB' })
   })
 
   it('rejects addresses the browser opener would refuse', () => {

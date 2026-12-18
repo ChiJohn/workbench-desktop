@@ -3,7 +3,7 @@ import { api } from '../api'
 import { startScript, stopScript, useSavePrefs, useScripts } from '../queries'
 import { findRunning, useRuns } from '../stores/runs'
 
-export function ScriptList({ projectId, prefs }: { projectId: string; prefs?: Prefs }) {
+export function ScriptList({ projectId, prefs, favoritesOnly = false }: { projectId: string; prefs?: Prefs; favoritesOnly?: boolean }) {
   const scripts = useScripts(projectId)
   const sessions = useRuns((s) => s.sessions)
   const urls = useRuns((s) => s.urls)
@@ -17,10 +17,11 @@ export function ScriptList({ projectId, prefs }: { projectId: string; prefs?: Pr
   if (entries.length === 0) return <p className="hint">package.json 中没有 scripts</p>
 
   const favorites = prefs?.repos[projectId]?.favoriteScripts ?? []
-  const sorted = [
+  const sorted = favoritesOnly ? entries.filter(([name]) => favorites.includes(name)) : [
     ...entries.filter(([name]) => favorites.includes(name)),
     ...entries.filter(([name]) => !favorites.includes(name))
   ]
+  if (!sorted.length) return null
 
   const toggleFavorite = (name: string) => {
     const next = favorites.includes(name) ? favorites.filter((n) => n !== name) : [...favorites, name]
@@ -29,7 +30,7 @@ export function ScriptList({ projectId, prefs }: { projectId: string; prefs?: Pr
 
   return (
     <div className="script-list">
-      <div className="hint">包管理器：{scripts.data?.pm}</div>
+      {!favoritesOnly && <div className="hint">包管理器：{scripts.data?.pm}</div>}
       {sorted.map(([name, command]) => {
         const running = findRunning(sessions, projectId, name)
         const favorite = favorites.includes(name)

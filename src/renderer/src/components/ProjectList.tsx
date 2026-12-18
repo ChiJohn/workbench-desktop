@@ -2,9 +2,6 @@ import { useMemo } from 'react'
 import type { StatusMap } from '../../../shared/ipc'
 import type { Prefs, Project } from '../../../shared/types'
 import { dirsMatch } from '../../../shared/aiTerminal'
-import { isCompanyApifoxUrl } from '../../../shared/apifoxWeb'
-import { sidebarLinks } from '../../../shared/quickLinks'
-import { api } from '../api'
 import { healthOf, TYPE_LABELS, TYPE_ORDER } from '../format'
 import { openWith } from '../queries'
 import { useRuns } from '../stores/runs'
@@ -47,21 +44,36 @@ export function ProjectList({ projects, status, prefs }: Props) {
   }, [projects, prefs, search])
 
   const selectedId = projectId
+  const collapsed = useUi((s) => s.sidebarCollapsed)
+  const toggleSidebar = useUi((s) => s.toggleSidebar)
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-head">
-        <input
-          className="search"
-          placeholder="搜索项目 / 路径"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <button className="btn" type="button" title="新增项目" onClick={() => useUi.getState().openProjectEditor({ mode: 'add' })}>
-          ＋
+        {!collapsed && (
+          <input
+            className="search"
+            placeholder="搜索项目 / 路径"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        )}
+        {!collapsed && (
+          <button className="btn" type="button" title="新增项目" onClick={() => useUi.getState().openProjectEditor({ mode: 'add' })}>
+            ＋
+          </button>
+        )}
+        <button
+          className={`btn btn-small sidebar-toggle${collapsed ? ' sidebar-toggle-icon' : ''}`}
+          type="button"
+          title={collapsed ? '展开项目栏' : '收起项目栏'}
+          aria-expanded={!collapsed}
+          onClick={toggleSidebar}
+        >
+          {collapsed ? '›' : '收起'}
         </button>
       </div>
-      <div className="project-groups">
+      {!collapsed && <div className="project-groups">
         {groups.map((g) => (
           <section key={g.key}>
             <h3 className="group-title">{g.label}</h3>
@@ -98,26 +110,7 @@ export function ProjectList({ projects, status, prefs }: Props) {
           </section>
         ))}
         {groups.length === 0 && <p className="hint">没有匹配的项目</p>}
-      </div>
-      {sidebarLinks(prefs?.quickLinks).length > 0 && (
-        <div className="quick-links">
-          <h3 className="group-title">快速入口</h3>
-          {sidebarLinks(prefs?.quickLinks).map((link) => (
-            <button
-              key={link.url}
-              className="project-item quick-link"
-              title={link.url}
-              onClick={() => {
-                if (isCompanyApifoxUrl(link.url)) useUi.getState().openApifox(link.url)
-                else void api.app.openExternal(link.url)
-              }}
-            >
-              <span className="project-name">{link.name}</span>
-              <span className="quick-link-arrow">↗</span>
-            </button>
-          ))}
-        </div>
-      )}
+      </div>}
     </aside>
   )
 }

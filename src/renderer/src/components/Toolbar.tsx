@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { DEFAULT_COMMAND_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
+import { DEFAULT_ASSISTANT_HOTKEY, DEFAULT_COMMAND_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
 import type { Project } from '../../../shared/types'
 import { moveToolbarItem, normalizeToolbarOrder, type ToolbarId } from '../../../shared/toolbarOrder'
 import { isWorkspaceOpened, toolbarActive, WORKSPACE_LABELS, type WorkspaceId } from '../../../shared/workspaceNav'
@@ -32,6 +32,8 @@ export function Toolbar({ projects, taskCount }: Props) {
   const showOverview = useUi((s) => s.showOverview)
   const toggleSettings = useUi((s) => s.toggleSettings)
   const fetchAll = useFetchAll(projects)
+  const assistantOpen = useUi((s) => s.assistantOpen)
+  const stickyOpen = useUi((s) => s.stickyOpen)
   const prefs = usePrefs()
   const commandChord = prefs.data?.commandHotkey
   const commandHotkey = commandChord === '' ? '' : acceleratorLabel(commandChord || DEFAULT_COMMAND_HOTKEY)
@@ -120,6 +122,34 @@ export function Toolbar({ projects, taskCount }: Props) {
       )
     }
     if (id === 'refresh') return <button key={id} {...drag} className={`btn${dragging === id ? ' dragging' : ''}`} onClick={click(refresh)}>刷新</button>
+    if (id === 'assistant') {
+      const chord = prefs.data?.assistantHotkey
+      const hotkey = chord === '' ? '' : acceleratorLabel(chord || DEFAULT_ASSISTANT_HOTKEY)
+      return (
+        <button
+          key={id}
+          {...drag}
+          title={hotkey ? `助手（${hotkey}）` : '助手'}
+          className={`btn btn-ghost${assistantOpen ? ' active' : ''}${dragging === id ? ' dragging' : ''}`}
+          onClick={click(() => useUi.getState().toggleAssistant())}
+        >
+          助手
+        </button>
+      )
+    }
+    if (id === 'sticky') {
+      return (
+        <button
+          key={id}
+          {...drag}
+          title="便利贴"
+          className={`btn btn-ghost${stickyOpen ? ' active' : ''}${dragging === id ? ' dragging' : ''}`}
+          onClick={click(() => useUi.getState().toggleSticky())}
+        >
+          便利贴
+        </button>
+      )
+    }
     return (
       <button key={id} {...drag} className={`${navClass('settings')}${dragging === id ? ' dragging' : ''}`} onClick={click(toggleSettings)}>
         设置

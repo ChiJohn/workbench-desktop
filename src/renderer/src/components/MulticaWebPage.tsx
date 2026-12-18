@@ -4,6 +4,7 @@ import { useMulticaIssue, useMulticaPageUrl, usePrefs, useRegistry } from '../qu
 import { useUi } from '../stores/ui'
 import { IssuePanel } from './IssuePanel'
 import { useEmbeddedView } from './useEmbeddedView'
+import { WorkspaceFullscreenButton } from './WorkspaceFullscreenButton'
 
 function panelAction(status?: string): '审查' | '回填' | null {
   if (status === 'in_review') return '审查'
@@ -62,6 +63,7 @@ export function MulticaWebPage({ active = true }: { active?: boolean }) {
             {action}
           </button>
         )}
+        <WorkspaceFullscreenButton />
         <button className="btn btn-small btn-ghost" type="button" onClick={() => closeMultica()}>
           关闭
         </button>

@@ -1,26 +1,26 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../../shared/ipc'
-import type { BranchList, OpenerKind, Prefs, Project } from '../../../shared/types'
+import type { OpenerKind, Prefs, Project, TapdItem } from '../../../shared/types'
+import { isCompanyApifoxUrl } from '../../../shared/apifoxWeb'
+import { multicaProjectPage } from '../../../shared/multicaWeb'
 import { api, unwrap } from '../api'
-import { relativeTime, TYPE_LABELS } from '../format'
-import { openWith, qk, useBranches, useGitAction, useSavePrefs } from '../queries'
+import { openInteractiveShell } from '../openShell'
+import { TYPE_LABELS } from '../format'
+import { openWith, qk, useMulticaWebProjects, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
-import { BranchSwitcher } from './BranchSwitcher'
 import { CollapsibleCard } from './CollapsibleCard'
 import { ReleaseCard } from './ReleaseCard'
 import { RepoAgentCard } from './RepoAgentCard'
 import { CnbCard } from './CnbCard'
 import { UaCard } from './UaCard'
 import { ScriptList } from './ScriptList'
-import { HistoryCard } from './HistoryCard'
-import { WorktreeCard } from './WorktreeCard'
-import { WorktreeSwitch } from './WorktreeSwitch'
+import { ProjectGitCard } from './ProjectGitCard'
 
 const OPENER_LABELS: Record<OpenerKind, string> = {
   cursor: 'Cursor IDE',
-  terminal: '终端',
+  terminal: '外部终端',
   explorer: '资源管理器',
   wechat: '微信开发者工具'
 }
@@ -42,77 +42,18 @@ interface Props {
   project: Project
   status?: StatusMap
   prefs?: Prefs
+  tasks?: TapdItem[]
 }
 
-export function ProjectDetail({ project, status, prefs }: Props) {
-  const action = useGitAction()
+export function ProjectDetail({ project, status, prefs, tasks }: Props) {
   const savePrefs = useSavePrefs()
   const qc = useQueryClient()
   const clearProject = useUi((s) => s.clearProject)
   const openEditor = useUi((s) => s.openProjectEditor)
-  const [newBranch, setNewBranch] = useState<string | null>(null)
-  const [baseBranch, setBaseBranch] = useState('')
-  const [merging, setMerging] = useState(false)
-  const [mergeFrom, setMergeFrom] = useState('')
-  const [mergeInto, setMergeInto] = useState('')
-  const creating = newBranch !== null
-  const branches = useBranches(project.id, creating || merging)
   const repoPrefs = prefs?.repos[project.id] ?? {}
   const r = status?.[project.id]
   const openers: OpenerKind[] =
     project.type === 'miniapp' ? ['cursor', 'terminal', 'explorer', 'wechat'] : ['cursor', 'terminal', 'explorer']
-
-  const openCreateBranch = () => {
-    setMerging(false)
-    setBaseBranch('')
-    setNewBranch('')
-  }
-
-  const cancelCreateBranch = () => {
-    setNewBranch(null)
-    setBaseBranch('')
-  }
-
-  const openMerge = () => {
-    cancelCreateBranch()
-    setMergeFrom('')
-    setMergeInto(r?.ok && r.data.branch ? r.data.branch : '')
-    setMerging(true)
-  }
-
-  const cancelMerge = () => {
-    setMerging(false)
-    setMergeFrom('')
-    setMergeInto('')
-  }
-
-  const submitBranch = (e: FormEvent) => {
-    e.preventDefault()
-    if (!newBranch?.trim() || !baseBranch.trim()) return
-    action.mutate({
-      kind: 'createBranch',
-      id: project.id,
-      branch: newBranch.trim(),
-      startPoint: baseBranch.trim()
-    })
-    cancelCreateBranch()
-  }
-
-  const submitMerge = (e: FormEvent) => {
-    e.preventDefault()
-    const source = mergeFrom.trim()
-    const target = mergeInto.trim()
-    if (!source || !target || source === target) return
-    if (
-      !window.confirm(
-        `确认把 ${source} 合并到 ${target}？\n\n项目：${project.name}\n会先切到 ${target}。能快进就快进，否则生成一个合并提交。冲突时会取消这次合并。`
-      )
-    ) {
-      return
-    }
-    action.mutate({ kind: 'merge', id: project.id, source, target })
-    cancelMerge()
-  }
 
   return (
     <div className="page">
@@ -158,224 +99,9 @@ export function ProjectDetail({ project, status, prefs }: Props) {
         <div className="card error-text">项目不可用：{project.unavailableReason}</div>
       ) : (
         <>
-          <section className="card">
-            <div className="status-line">
-              {r?.ok ? (
-                <>
-                  <BranchSwitcher projectId={project.id} projectName={project.name} branch={r.data.branch} />
-                  {r.data.upstream ? (
-                    <span className="mono" title={r.data.upstream}>
-                      ↑{r.data.ahead} <span className={r.data.behind ? 'error-text' : ''}>↓{r.data.behind}</span>
-                    </span>
-                  ) : (
-                    <span className="muted">无上游</span>
-                  )}
-                  <span className={r.data.changes ? 'warn-text' : 'muted'}>改动 {r.data.changes}</span>
-                </>
-              ) : r && !r.ok ? (
-                <span className="error-text" title={r.error.detail}>
-                  {r.error.message}
-                </span>
-              ) : (
-                <span className="muted">读取状态…</span>
-              )}
-            </div>
-            <WorktreeSwitch projectId={project.id} repoPath={project.repoPath} />
-            {r?.ok && (
-              <div className="last-commit">
-                {r.data.lastCommit ? (
-                  <>
-                    <span className="mono muted">{r.data.lastCommit.hash}</span> {r.data.lastCommit.subject}
-                    <span className="muted">（{relativeTime(r.data.lastCommit.timestamp)}）</span>
-                  </>
-                ) : (
-                  <span className="muted">暂无提交</span>
-                )}
-              </div>
-            )}
+          <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
 
-            <div className="button-row">
-              {openers.map((o) => (
-                <button key={o} className="btn" onClick={() => openWith(project.id, o)}>
-                  {OPENER_LABELS[o]}
-                </button>
-              ))}
-              <button className="btn" onClick={() => void openRemote(project.id)}>
-                去远程仓库
-              </button>
-              <label className="inline-field">
-                双击打开
-                <select
-                  value={repoPrefs.defaultOpener ?? 'cursor'}
-                  onChange={(e) =>
-                    savePrefs.mutate({ repos: { [project.id]: { defaultOpener: e.target.value as OpenerKind } } })
-                  }
-                >
-                  {openers.map((o) => (
-                    <option key={o} value={o}>
-                      {OPENER_LABELS[o]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="button-row">
-              <button
-                className="btn"
-                disabled={action.isPending}
-                onClick={() => {
-                  const branch = r?.ok ? (r.data.branch ?? '(detached)') : '当前分支'
-                  if (window.confirm(`确认 pull？\n\n项目：${project.name}\n分支：${branch}（仅快进合并）`)) {
-                    action.mutate({ kind: 'pull', id: project.id })
-                  }
-                }}
-              >
-                pull
-              </button>
-              <button
-                className="btn"
-                disabled={action.isPending}
-                onClick={() => {
-                  const branch = r?.ok ? (r.data.branch ?? '(detached)') : '当前分支'
-                  const ahead = r?.ok ? r.data.ahead : 0
-                  if (
-                    window.confirm(
-                      `确认 push？\n\n项目：${project.name}\n分支：${branch}\n领先 ${ahead} 个提交。没有上游时会推到 origin 并记住跟踪，不强制覆盖远程`
-                    )
-                  ) {
-                    action.mutate({ kind: 'push', id: project.id })
-                  }
-                }}
-              >
-                push
-              </button>
-              <button
-                className="btn"
-                disabled={action.isPending}
-                onClick={() => action.mutate({ kind: 'fetch', id: project.id })}
-              >
-                fetch
-              </button>
-              {!creating && !merging && (
-                <>
-                  <button className="btn" disabled={action.isPending} onClick={openCreateBranch}>
-                    新建分支
-                  </button>
-                  <button className="btn" disabled={action.isPending} onClick={openMerge}>
-                    合并分支
-                  </button>
-                </>
-              )}
-              {creating && (
-                <form className="inline-form" onSubmit={submitBranch}>
-                  <select
-                    className="mono"
-                    value={baseBranch}
-                    onChange={(e) => setBaseBranch(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Escape' && cancelCreateBranch()}
-                    aria-label="基分支"
-                  >
-                    <option value="" disabled>
-                      {branches.isLoading ? '加载分支…' : '选择基分支'}
-                    </option>
-                    <optgroup label="本地">
-                      {(branches.data?.local ?? []).map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {(branches.data?.remote?.length ?? 0) > 0 && (
-                      <optgroup label="远程">
-                        {branches.data?.remote.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <input
-                    autoFocus
-                    className="mono"
-                    placeholder="feature/xxx"
-                    value={newBranch}
-                    onChange={(e) => setNewBranch(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Escape' && cancelCreateBranch()}
-                  />
-                  <button className="btn btn-primary" type="submit" disabled={!baseBranch.trim() || !newBranch.trim()}>
-                    创建并切换
-                  </button>
-                  <button className="btn btn-ghost" type="button" onClick={cancelCreateBranch}>
-                    取消
-                  </button>
-                </form>
-              )}
-              {merging && (
-                <form className="inline-form" onSubmit={submitMerge}>
-                  <select
-                    className="mono"
-                    value={mergeFrom}
-                    onChange={(e) => setMergeFrom(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Escape' && cancelMerge()}
-                    aria-label="要合并的分支"
-                  >
-                    <option value="" disabled>
-                      {branches.isLoading ? '加载分支…' : '选择要合并的分支'}
-                    </option>
-                    <BranchChoices branches={branches.data} remote />
-                  </select>
-                  <span className="muted">合并到</span>
-                  <select
-                    className="mono"
-                    value={mergeInto}
-                    onChange={(e) => setMergeInto(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Escape' && cancelMerge()}
-                    aria-label="合并到的分支"
-                  >
-                    <option value="" disabled>
-                      {branches.isLoading ? '加载分支…' : '选择目标分支'}
-                    </option>
-                    <BranchChoices branches={branches.data} remote={false} />
-                  </select>
-                  <button
-                    className="btn btn-primary"
-                    type="submit"
-                    disabled={!mergeFrom.trim() || !mergeInto.trim() || mergeFrom.trim() === mergeInto.trim()}
-                  >
-                    合并
-                  </button>
-                  <button className="btn btn-ghost" type="button" onClick={cancelMerge}>
-                    取消
-                  </button>
-                </form>
-              )}
-              {action.isPending && <span className="hint">执行中…</span>}
-            </div>
-
-            {project.type === 'miniapp' && (
-              <label className="inline-field wide">
-                小程序根目录
-                <input
-                  className="mono"
-                  placeholder="相对当前项目目录，如 apps/Travel/dist；留空则自动查找"
-                  defaultValue={repoPrefs.miniprogramRoot ?? ''}
-                  key={project.id}
-                  onBlur={(e) => {
-                    const value = e.target.value.trim() || undefined
-                    if (value !== repoPrefs.miniprogramRoot) {
-                      savePrefs.mutate({ repos: { [project.id]: { miniprogramRoot: value } } })
-                    }
-                  }}
-                />
-              </label>
-            )}
-          </section>
-
-          <WorktreeCard key={project.id} projectId={project.id} changeCount={r?.ok ? r.data.changes : undefined} />
-
-          <HistoryCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
+          <ProjectGitCard project={project} repoStatus={r} />
 
           {project.type === 'miniapp' && (
             <CollapsibleCard storageKey="release" title="小程序发版">
@@ -402,25 +128,130 @@ export function ProjectDetail({ project, status, prefs }: Props) {
   )
 }
 
-function BranchChoices({ branches, remote }: { branches?: BranchList; remote: boolean }) {
+function ProjectShortcuts({ project, prefs, tasks, openers }: Props & { openers: OpenerKind[] }) {
+  const save = useSavePrefs()
+  const webUrl = prefs?.multica?.webUrl
+  const multica = useMulticaWebProjects(webUrl)
+  const matchedProjects = multica.data?.projects.filter((item) => item.repoId === project.id) ?? []
+  const repoPrefs = prefs?.repos[project.id]
+  const [linkDraft, setLinkDraft] = useState<string | null>(null)
+  const [openingTerminal, setOpeningTerminal] = useState(false)
+  const [lookupBusy, setLookupBusy] = useState(false)
+  const tapd = tasks?.filter((item) => {
+    const mapped = item.iterationId ? prefs?.tapd?.iterationRepos?.[item.iterationId] : prefs?.tapd?.itemRepos?.[item.key]
+    return mapped === project.id
+  }) ?? []
+
+  const refreshLookup = async () => {
+    setLookupBusy(true)
+    try {
+      const result = await unwrap(api.project.lookup(project.id))
+      toast.success(`已更新检索：页面 ${result.pages}，接口 ${result.apis}`, result.path)
+    } catch (error) {
+      toast.error(error, '更新检索失败')
+    }
+    setLookupBusy(false)
+  }
+
   return (
-    <>
-      <optgroup label="本地">
-        {(branches?.local ?? []).map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
+    <section className="card project-shortcuts">
+      <h2>常用入口</h2>
+      <div className="button-row project-shortcut-actions">
+        <button className="btn" type="button" disabled={openingTerminal} onClick={() => {
+          setOpeningTerminal(true)
+          void openInteractiveShell(project.id).finally(() => setOpeningTerminal(false))
+        }}>工作台终端</button>
+        {openers.map((opener) => (
+          <button key={opener} className="btn" type="button" onClick={() => openWith(project.id, opener)}>
+            {OPENER_LABELS[opener]}
+          </button>
         ))}
-      </optgroup>
-      {remote && (branches?.remote.length ?? 0) > 0 && (
-        <optgroup label="远程">
-          {branches?.remote.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </optgroup>
+        <button className="btn" type="button" onClick={() => void openRemote(project.id)}>远程仓库</button>
+        {matchedProjects.map((item) => (
+          <button key={item.id} className="btn" type="button" onClick={() =>
+            useUi.getState().openMultica(multicaProjectPage(webUrl, item.id, multica.data?.slug))
+          }>Multica · {item.title}</button>
+        ))}
+        {repoPrefs?.apifoxUrl && isCompanyApifoxUrl(repoPrefs.apifoxUrl) && (
+          <button className="btn" type="button" onClick={() => useUi.getState().openApifox(repoPrefs.apifoxUrl)}>接口文档</button>
+        )}
+        <button
+          className="btn"
+          type="button"
+          disabled={lookupBusy}
+          title="扫描页面和接口，写入项目笔记里的检索.md"
+          onClick={() => void refreshLookup()}
+        >
+          {lookupBusy ? '扫描中…' : '更新检索'}
+        </button>
+      </div>
+      {tapd.length > 0 && (
+        <details>
+          <summary>TAPD · {tapd.length} 条关联任务</summary>
+          <div className="shortcut-task-links">
+            {tapd.map((item) => (
+              <button key={item.key} type="button" className="attention-row" onClick={() => {
+                useUi.getState().openWorkspace('tasks')
+                useUi.getState().setTaskKey(item.key)
+              }}><span className="ellipsis" title={item.title}>{item.title}</span></button>
+            ))}
+          </div>
+        </details>
       )}
-    </>
+      {!!repoPrefs?.favoriteScripts?.length && <ScriptList projectId={project.id} prefs={prefs} favoritesOnly />}
+      <div className="project-shortcut-config">
+        {linkDraft === null ? (
+          <button className="btn btn-small btn-ghost" type="button" onClick={() => setLinkDraft(repoPrefs?.apifoxUrl ?? '')}>
+            {repoPrefs?.apifoxUrl ? '编辑接口入口' : '添加接口入口'}
+          </button>
+        ) : (
+          <form className="inline-form wrap" onSubmit={(event) => {
+            event.preventDefault()
+            const value = linkDraft.trim()
+            if (value && !isCompanyApifoxUrl(value)) {
+              toast.failure('请输入公司 Apifox 网页地址')
+              return
+            }
+            save.mutate({ repos: { [project.id]: { apifoxUrl: value } } }, { onSuccess: () => setLinkDraft(null) })
+          }}>
+            <input aria-label="项目 Apifox 地址" placeholder="公司 Apifox 网页地址，留空移除" value={linkDraft} onChange={(event) => setLinkDraft(event.target.value)} />
+            <button className="btn btn-small" type="submit" disabled={save.isPending}>保存入口</button>
+            <button className="btn btn-small btn-ghost" type="button" disabled={save.isPending} onClick={() => setLinkDraft(null)}>取消</button>
+          </form>
+        )}
+        <label className="inline-field">
+          双击打开
+          <select
+            value={repoPrefs?.defaultOpener ?? 'cursor'}
+            onChange={(e) =>
+              save.mutate({ repos: { [project.id]: { defaultOpener: e.target.value as OpenerKind } } })
+            }
+          >
+            {openers.map((o) => (
+              <option key={o} value={o}>
+                {OPENER_LABELS[o]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {project.type === 'miniapp' && (
+        <label className="inline-field wide">
+          小程序根目录
+          <input
+            className="mono"
+            placeholder="相对当前项目目录，如 apps/Travel/dist；留空则自动查找"
+            defaultValue={repoPrefs?.miniprogramRoot ?? ''}
+            key={project.id}
+            onBlur={(e) => {
+              const value = e.target.value.trim() || undefined
+              if (value !== repoPrefs?.miniprogramRoot) {
+                save.mutate({ repos: { [project.id]: { miniprogramRoot: value } } })
+              }
+            }}
+          />
+        </label>
+      )}
+    </section>
   )
 }

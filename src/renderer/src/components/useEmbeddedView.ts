@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 
-/** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。 */
-const ABOVE_PANEL = '.modal-mask, .settings-layer, .sticky-panel, .assistant-panel, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown'
+/** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。助手和便利贴用自己的小窗口，不在这里。 */
+const ABOVE_PANEL = '.modal-mask, .settings-layer, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown'
 
 interface ViewBox {
   x: number

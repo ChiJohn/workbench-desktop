@@ -44,12 +44,13 @@ export function attentionRows(input: {
   issues: AttentionIssue[]
   builds: AttentionBuild[]
 }): AttentionRow[] {
-  const rows: AttentionRow[] = []
+  const rows: (AttentionRow & { priority: number })[] = []
   for (const issue of input.issues) {
     if (!REVIEW_STATUS.has(issue.status)) continue
     rows.push({
       id: `multica:${issue.identifier}`,
       kind: 'multica',
+      priority: issue.status === 'in_review' ? 1 : 2,
       label: issue.status === 'in_review' ? '待审查' : '待回填',
       title: `${issue.identifier} ${issue.title}`,
       issue: issue.identifier
@@ -60,6 +61,7 @@ export function attentionRows(input: {
     rows.push({
       id: `cnb:${build.projectId}`,
       kind: 'cnb',
+      priority: build.status === 'error' ? 0 : 6,
       label: build.status === 'error' ? '构建失败' : '构建中',
       title: `${build.name} ${build.title}`.trim(),
       projectId: build.projectId
@@ -73,6 +75,7 @@ export function attentionRows(input: {
     rows.push({
       id: `git:${repo.id}`,
       kind: 'git',
+      priority: repo.behind > 0 ? 4 : 5,
       label: '仓库',
       title: `${repo.name} ${bits.join('，')}`,
       projectId: repo.id
@@ -82,10 +85,11 @@ export function attentionRows(input: {
     rows.push({
       id: `tapd:${task.key}`,
       kind: 'tapd',
+      priority: 3,
       label: task.statusLabel || '待处理',
       title: task.title,
       taskKey: task.key
     })
   }
-  return rows
+  return rows.sort((a, b) => a.priority - b.priority).map(({ priority: _priority, ...row }) => row)
 }

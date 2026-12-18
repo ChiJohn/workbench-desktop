@@ -15,11 +15,13 @@ import type {
   MulticaWorkspace,
   TapdKind
 } from '../../shared/types'
+import { localDirectoryMode } from '../../shared/localDirectory'
 import { DEFAULT_MULTICA_WEB_URL, multicaIssuePage } from '../../shared/multicaWeb'
 import { formatDate } from '../../shared/reportPeriod'
 import { mapLimit } from '../concurrency'
 import { AppError } from '../result'
 import { matchProjects, type RawProject, type RepoRef } from './projectMatch'
+import { planLocalDirectories, pickLocalDaemonId, type LocalDirectoryResource } from './localDirectory'
 import { planProjectSync } from './projectSync'
 
 export const MULTICA_WEB = 'https://multica.ai'
@@ -75,7 +77,14 @@ type RawIssue = {
 }
 type RawComment = { id: string; author_type: string; author_id: string; content: string; created_at: string }
 type RawAgent = { id: string; name: string; archived_at?: string | null }
-type RawRuntime = { id: string; name: string; provider: string; status: string; daemon_id?: string | null }
+type RawRuntime = {
+  id: string
+  name: string
+  provider: string
+  status: string
+  daemon_id?: string | null
+  runtime_mode?: string
+}
 type RawDaemon = { status?: string; daemon_id?: string; running_task_count?: number }
 type IssuePage = { issues: RawIssue[]; has_more?: boolean }
 
@@ -211,27 +220,116 @@ export class MulticaService {
     return lists.flat().map((raw) => this.toIssue(raw, ctx))
   }
 
-  /** 把工作台仓库同步到当前工作区：缺项目则新建，描述里缺仓库路径则补上。 */
+  /** 把工作台仓库同步到当前工作区：缺项目则新建，描述里缺仓库路径则补上，并按设置挂上本地目录。 */
   async syncProjects(): Promise<MulticaProjectSyncResult> {
     const meta = await this.loadMeta()
     const plan = planProjectSync(meta.rawProjects, this.deps.repos(), this.deps.prefs().projectMap ?? {})
     const created: { title: string }[] = []
     const updated: { title: string }[] = []
     const failed: { title: string; message: string }[] = []
+    const createdIds = new Map<string, string>()
     const workspaceId = meta.workspace.id
     for (const item of [...plan.create, ...plan.update]) {
       const args = item.projectId
         ? ['project', 'update', item.projectId, '--description', item.description]
         : ['project', 'create', '--title', item.title, '--description', item.description]
       try {
-        await this.cli.json(args, { workspaceId })
-        ;(item.projectId ? updated : created).push({ title: item.title })
+        const raw = await this.cli.json<{ id?: string }>(args, { workspaceId })
+        if (item.projectId) updated.push({ title: item.title })
+        else {
+          created.push({ title: item.title })
+          if (raw?.id) createdIds.set(item.repoId, raw.id)
+        }
       } catch (e) {
         failed.push({ title: item.title, message: e instanceof Error ? e.message : String(e) })
       }
     }
+    const directories = await this.syncLocalDirectories(workspaceId, plan.folders, createdIds, meta.rawRuntimes, failed)
     this.reset()
-    return { created, updated, unchanged: plan.unchanged, unavailable: plan.unavailable, failed }
+    return { created, updated, unchanged: plan.unchanged, unavailable: plan.unavailable, failed, directories }
+  }
+
+  private async syncLocalDirectories(
+    workspaceId: string,
+    folders: { repoId: string; title: string; repoPath: string; projectId?: string }[],
+    createdIds: Map<string, string>,
+    runtimes: RawRuntime[],
+    failed: { title: string; message: string }[]
+  ): Promise<MulticaProjectSyncResult['directories']> {
+    const prefs = this.deps.prefs()
+    const fallback = localDirectoryMode(prefs.localDirectoryMode)
+    const overrides = prefs.localDirectoryModes ?? {}
+    const links = folders.flatMap((folder) => {
+      const projectId = folder.projectId ?? createdIds.get(folder.repoId)
+      if (!projectId) return []
+      return [{ projectId, title: folder.title, repoPath: folder.repoPath, mode: localDirectoryMode(overrides[projectId] ?? fallback) }]
+    })
+    const empty = { added: 0, updated: 0, unchanged: 0 }
+    if (links.length === 0) return empty
+    const daemonId = pickLocalDaemonId(runtimes)
+    if (!daemonId) return { ...empty, skipped: '没有在线的本机守护进程，本地目录没有挂上' }
+    const resources: Record<string, LocalDirectoryResource[]> = {}
+    await mapLimit(links, CONCURRENCY, async (link) => {
+      try {
+        const listed = await this.cli.json<unknown>(['project', 'resource', 'list', link.projectId], { workspaceId })
+        resources[link.projectId] = Array.isArray(listed) ? (listed as LocalDirectoryResource[]) : []
+      } catch (e) {
+        failed.push({ title: link.title, message: e instanceof Error ? e.message : String(e) })
+      }
+    })
+    const ready = links.filter((link) => resources[link.projectId])
+    const planned = planLocalDirectories({ links: ready, resources, daemonId, mode: fallback })
+    let added = 0
+    let updated = 0
+    for (const item of planned.add) {
+      try {
+        await this.cli.json(
+          [
+            'project',
+            'resource',
+            'add',
+            item.projectId,
+            '--type',
+            'local_directory',
+            '--daemon-id',
+            daemonId,
+            '--local-path',
+            item.repoPath,
+            '--execution-mode',
+            item.mode
+          ],
+          { workspaceId }
+        )
+        added += 1
+      } catch (e) {
+        failed.push({ title: item.title, message: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    for (const item of planned.update) {
+      if (!item.resourceId) continue
+      try {
+        await this.cli.json(
+          [
+            'project',
+            'resource',
+            'update',
+            item.projectId,
+            item.resourceId,
+            '--daemon-id',
+            daemonId,
+            '--local-path',
+            item.repoPath,
+            '--execution-mode',
+            item.mode
+          ],
+          { workspaceId }
+        )
+        updated += 1
+      } catch (e) {
+        failed.push({ title: item.title, message: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    return { added, updated, unchanged: planned.unchanged }
   }
 
   async findByTapd(tapdKey: string): Promise<MulticaIssue | null> {

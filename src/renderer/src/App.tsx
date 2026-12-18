@@ -15,12 +15,15 @@ import { VaultSearchDialog } from './components/VaultSearchDialog'
 import { useUi } from './stores/ui'
 import { useGlobalEvents } from './useGlobalEvents'
 import { useMulticaProjectLink } from './useMulticaProjectLink'
+import { useRecordRecentWork } from './recentWork'
 
 export function App() {
   useGlobalEvents()
   useMulticaProjectLink()
   const logOpen = useUi((s) => s.logOpen)
   const logDock = useUi((s) => s.logDock)
+  const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
+  const workspaceFullscreen = useUi((s) => s.workspaceFullscreen && Boolean(s.workspace) && !s.settingsOpen)
   const registry = useRegistry()
   const prefs = usePrefs()
   const tapdStatus = useTapdStatus()
@@ -29,6 +32,7 @@ export function App() {
   const cnbSummary = useCnbSummary(Boolean(cnbStatus.data?.hasToken))
   const board = useTapdBoard(Boolean(tapdStatus.data?.hasToken))
   const projects = registry.data?.projects ?? []
+  useRecordRecentWork(projects, board.data?.items)
   const status = useStatusAll(projects.length > 0)
   const openedSetup = useRef(false)
   useEffect(() => {
@@ -39,7 +43,7 @@ export function App() {
   }, [registry.error])
 
   return (
-    <div className={`app dock-${logDock}${logOpen ? ' log-open' : ''}`}>
+    <div className={`app dock-${logDock}${logOpen ? ' log-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}${workspaceFullscreen ? ' workspace-fullscreen' : ''}`}>
       <Toolbar projects={projects} taskCount={board.data?.items.length} />
       <ProjectList projects={projects} status={status.data} prefs={prefs.data} />
       <MainStage

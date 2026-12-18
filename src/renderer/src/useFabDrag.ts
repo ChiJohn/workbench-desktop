@@ -100,5 +100,5 @@ export function useFabDrag(storageKey: string, open: boolean, layoutKey?: unknow
   const placed = pos ? ({ left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' } as const) : undefined
   const panelStyle = panelPos ? ({ left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } as const) : undefined
 
-  return { fabRef, setPanel, dragging, fabStyle: placed, panelStyle, onPointerDown, onClick }
+  return { fabRef, setPanel, dragging, fabStyle: placed, panelStyle, onPointerDown, onClick, pos, viewport }
 }

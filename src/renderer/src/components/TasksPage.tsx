@@ -7,6 +7,7 @@ import { noteLinkedClose, qk, refreshTapdBoard, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { FilterSelect } from './FilterSelect'
+import { LocalTasks } from './LocalTasks'
 import { TaskDetail } from './TaskDetail'
 
 export const KIND_LABELS: Record<TapdKind, string> = { story: '需求', bug: '缺陷', task: '任务' }
@@ -51,6 +52,19 @@ export function RepoSelect({
       options={projects.filter((p) => p.available).map((p) => ({ value: p.id, label: p.name, keywords: p.repoPath }))}
       onChange={onChange}
     />
+  )
+}
+
+function TaskTabs({ tab, onChange }: { tab: 'tapd' | 'local'; onChange(tab: 'tapd' | 'local'): void }) {
+  return (
+    <div className="task-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected={tab === 'tapd'} className={tab === 'tapd' ? 'on' : ''} onClick={() => onChange('tapd')}>
+        TAPD任务
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'local'} className={tab === 'local' ? 'on' : ''} onClick={() => onChange('local')}>
+        自建任务
+      </button>
+    </div>
   )
 }
 
@@ -153,6 +167,8 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
   const [refreshing, setRefreshing] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [batchOpen, setBatchOpen] = useState(false)
+  const tab = useUi((s) => s.taskTab)
+  const setTab = useUi((s) => s.setTaskTab)
 
   const items = board.data?.items ?? []
   const statusLabels = useMemo(() => [...new Set(items.map((i) => i.statusLabel))].sort(), [items])
@@ -188,15 +204,42 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
     })
   }
 
-  if (!status) return <div className="page hint">读取 TAPD 配置…</div>
+  if (tab === 'local') {
+    return (
+      <div className="page tasks-page">
+        <div className="page-header">
+          <h1>任务</h1>
+          <TaskTabs tab={tab} onChange={setTab} />
+        </div>
+        <LocalTasks />
+      </div>
+    )
+  }
+
+  if (!status) {
+    return (
+      <div className="page tasks-page">
+        <div className="page-header">
+          <h1>任务</h1>
+          <TaskTabs tab={tab} onChange={setTab} />
+        </div>
+        <p className="hint">读取 TAPD 配置…</p>
+      </div>
+    )
+  }
   if (!status.hasToken) {
     return (
-      <div className="page empty">
-        <h1>任务</h1>
-        <p className="hint">还没有配置 TAPD 令牌。</p>
-        <button className="btn btn-primary" onClick={() => openSettings()}>
-          去设置
-        </button>
+      <div className="page tasks-page">
+        <div className="page-header">
+          <h1>任务</h1>
+          <TaskTabs tab={tab} onChange={setTab} />
+        </div>
+        <div className="empty">
+          <p className="hint">还没有配置 TAPD 令牌。</p>
+          <button className="btn btn-primary" onClick={() => openSettings()}>
+            去设置
+          </button>
+        </div>
       </div>
     )
   }
@@ -223,6 +266,7 @@ export function TasksPage({ status, board, projects, prefs, compact = false }: P
     <div className="page tasks-page">
       <div className="page-header">
         <h1>任务</h1>
+        <TaskTabs tab={tab} onChange={setTab} />
         {board.data && <span className="badge">{board.data.user}</span>}
         <span className="spacer" />
         {board.data && <span className="hint">上次刷新 {clockTime(board.data.fetchedAt)}</span>}

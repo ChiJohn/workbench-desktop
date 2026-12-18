@@ -17,6 +17,7 @@ import type {
   Project,
   ProjectType,
   ProjectWriteRequest,
+  LookupResult,
   CnbProjectBuilds,
   CnbBuildStart,
   CnbTriggers,
@@ -79,7 +80,9 @@ import type {
   HistoryRefs,
   CommitFileChange,
   TodoItem,
-  TodoToggleResult
+  TodoToggleResult,
+  LocalTask,
+  LocalTaskStatus
 } from './types'
 
 export const Channels = {
@@ -195,6 +198,7 @@ export const Channels = {
   projectUpdate: 'project.update',
   projectRemove: 'project.remove',
   projectDetectType: 'project.detectType',
+  projectLookup: 'project.lookup',
   projectClone: 'project.clone',
   projectCancelClone: 'project.cancelClone',
   settingsGet: 'settings.get',
@@ -212,13 +216,22 @@ export const Channels = {
   apifoxViewBounds: 'apifoxView.bounds',
   apifoxViewHide: 'apifoxView.hide',
   apifoxViewCover: 'apifoxView.cover',
+  floatPlace: 'float.place',
+  commandWindowShow: 'commandWindow.show',
+  commandWindowRevealMain: 'commandWindow.revealMain',
   stickyNoteRead: 'stickyNote.read',
   stickyNoteWrite: 'stickyNote.write',
   todoList: 'todo.list',
   todoAdd: 'todo.add',
   todoToggle: 'todo.toggle',
   todoRemove: 'todo.remove',
-  todoDispatch: 'todo.dispatch'
+  todoDispatch: 'todo.dispatch',
+  localTaskList: 'localTask.list',
+  localTaskAdd: 'localTask.add',
+  localTaskUpdate: 'localTask.update',
+  localTaskRemove: 'localTask.remove',
+  localTaskRestore: 'localTask.restore',
+  localTaskDispatch: 'localTask.dispatch'
 } as const
 
 export const Events = {
@@ -235,6 +248,7 @@ export const Events = {
   reportOpen: 'report:open',
   knowledgeProgress: 'knowledge:progress',
   vaultSearchOpen: 'vaultSearch:open',
+  commandSearchToggle: 'commandSearch:toggle',
   todoCompose: 'todo:compose',
   assistantOpen: 'assistant:open',
   multicaOpen: 'multica:open',
@@ -417,6 +431,7 @@ export interface WorkbenchApi {
     update(id: string, req: ProjectWriteRequest): Promise<Result<Project>>
     remove(id: string): Promise<Result<null>>
     detectType(dir: string): Promise<Result<ProjectType>>
+    lookup(id: string): Promise<Result<LookupResult>>
     clone(req: CloneRequest): Promise<Result<null>>
     cancelClone(): Promise<Result<null>>
   }
@@ -452,6 +467,14 @@ export interface WorkbenchApi {
     hide(): Promise<Result<null>>
     cover(covered: boolean): Promise<Result<null>>
   }
+  /** 把助手、便利贴放到独立小窗口，避免压住页面时把独立页面挤开 */
+  commandWindow: {
+    show(): Promise<Result<null>>
+    revealMain(): Promise<Result<null>>
+  }
+  float: {
+    place(name: string, rect: { x: number; y: number; width: number; height: number }): Promise<Result<null>>
+  }
   stickyNote: {
     read(): Promise<Result<string>>
     write(text: string): Promise<Result<null>>
@@ -470,6 +493,21 @@ export interface WorkbenchApi {
       agentId: string | null
     }): Promise<Result<TodoItem[]>>
   }
+  localTask: {
+    list(): Promise<Result<LocalTask[]>>
+    add(input: { title: string; note?: string }): Promise<Result<LocalTask[]>>
+    update(input: { id: string; title?: string; note?: string; status?: LocalTaskStatus; pinned?: boolean }): Promise<Result<LocalTask[]>>
+    remove(id: string): Promise<Result<LocalTask[]>>
+    restore(id: string): Promise<Result<LocalTask[]>>
+    /** 建一张本机 Multica 单，并把编号写回这条任务 */
+    dispatch(req: {
+      id: string
+      title: string
+      description?: string
+      projectId: string | null
+      agentId: string | null
+    }): Promise<Result<LocalTask[]>>
+  }
   on: {
     registryChanged(cb: () => void): Unsubscribe
     runnerOutput(cb: (e: RunnerOutputEvent) => void): Unsubscribe
@@ -485,6 +523,7 @@ export interface WorkbenchApi {
     reportOpen(cb: (kind: ReportKind) => void): Unsubscribe
     knowledgeProgress(cb: (text: string) => void): Unsubscribe
     vaultSearchOpen(cb: () => void): Unsubscribe
+    commandSearchToggle(cb: () => void): Unsubscribe
     /** 全局快捷键唤起待办输入 */
     todoCompose(cb: () => void): Unsubscribe
     assistantOpen(cb: () => void): Unsubscribe
@@ -493,7 +532,7 @@ export interface WorkbenchApi {
     /** 内嵌页面打开了某个 Multica 项目 */
     multicaProject(cb: (projectId: string) => void): Unsubscribe
     /** 内嵌页面打开或离开某条任务。离开时为 null */
-    multicaIssue(cb: (identifier: string | null) => void): Unsubscribe
+    multicaIssue(cb: (page: { identifier: string | null; url: string }) => void): Unsubscribe
     /** 工作台里的链接要打开公司 Apifox */
     apifoxOpen(cb: (url: string) => void): Unsubscribe
     /** 内嵌 Apifox 打开了新页面 */

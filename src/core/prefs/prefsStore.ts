@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, normalize } from 'node:path'
-import type { AssistantPrefs, MulticaPrefs, Prefs, PrefsPatch, ReportPrefs, TapdPrefs, KnowledgePrefs } from '../../shared/types'
+import type { AssistantPrefs, LookupPrefs, MulticaPrefs, Prefs, PrefsPatch, ReportPrefs, TapdPrefs, KnowledgePrefs } from '../../shared/types'
 import { writeVaultPrefsBackup } from './vaultBackup'
 
 /** 映射按 key 合并，空字符串表示删除该映射 */
@@ -20,7 +20,10 @@ function mergeTapd(prev: TapdPrefs, patch: TapdPrefs): TapdPrefs {
 }
 
 function mergeMultica(prev: MulticaPrefs, patch: MulticaPrefs): MulticaPrefs {
-  return { ...prev, ...patch, projectMap: mergeMap(prev.projectMap, patch.projectMap) }
+  const localDirectoryModes = mergeMap(prev.localDirectoryModes, patch.localDirectoryModes)
+  const next: MulticaPrefs = { ...prev, ...patch, projectMap: mergeMap(prev.projectMap, patch.projectMap), localDirectoryModes }
+  if (Object.keys(localDirectoryModes).length === 0) delete next.localDirectoryModes
+  return next
 }
 
 function mergeKnowledge(prev: KnowledgePrefs, patch: KnowledgePrefs): KnowledgePrefs {
@@ -28,6 +31,10 @@ function mergeKnowledge(prev: KnowledgePrefs, patch: KnowledgePrefs): KnowledgeP
 }
 
 function mergeAssistant(prev: AssistantPrefs, patch: AssistantPrefs): AssistantPrefs {
+  return { ...prev, ...patch }
+}
+
+function mergeLookup(prev: LookupPrefs, patch: LookupPrefs): LookupPrefs {
   return { ...prev, ...patch }
 }
 
@@ -65,6 +72,7 @@ export class PrefsStore {
     const report = patch.report ? mergeReport(this.prefs.report ?? {}, patch.report) : this.prefs.report
     const knowledge = patch.knowledge ? mergeKnowledge(this.prefs.knowledge ?? {}, patch.knowledge) : this.prefs.knowledge
     const assistant = patch.assistant ? mergeAssistant(this.prefs.assistant ?? {}, patch.assistant) : this.prefs.assistant
+    const lookup = patch.lookup ? mergeLookup(this.prefs.lookup ?? {}, patch.lookup) : this.prefs.lookup
     const vaultPath = patch.vaultPath?.trim() ? normalize(patch.vaultPath.trim()) : (patch.vaultPath ?? this.prefs.vaultPath)
     const codeRoot =
       patch.codeRoot !== undefined ? (patch.codeRoot.trim() ? normalize(patch.codeRoot.trim()) : undefined) : this.prefs.codeRoot
@@ -78,7 +86,8 @@ export class PrefsStore {
       ...(multica && { multica }),
       ...(report && { report }),
       ...(knowledge && { knowledge }),
-      ...(assistant && { assistant })
+      ...(assistant && { assistant }),
+      ...(lookup && { lookup })
     }
     this.write()
     return this.prefs

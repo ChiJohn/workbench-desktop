@@ -9,9 +9,19 @@ export interface ProjectSyncChange {
   description: string
 }
 
+export interface ProjectSyncFolder {
+  repoId: string
+  title: string
+  repoPath: string
+  /** 已有项目才有。新建的要等 create 返回 id。 */
+  projectId?: string
+}
+
 export interface ProjectSyncPlan {
   create: ProjectSyncChange[]
   update: ProjectSyncChange[]
+  /** 本机有目录、可以挂本地目录的仓库。新建的还没有 projectId。 */
+  folders: ProjectSyncFolder[]
   unchanged: number
   unavailable: number
 }
@@ -63,6 +73,7 @@ export function planProjectSync(projects: RawProject[], repos: RepoRef[], manual
   const used = new Set<string>()
   const create: ProjectSyncChange[] = []
   const update: ProjectSyncChange[] = []
+  const folders: ProjectSyncFolder[] = []
   let unchanged = 0
   let unavailable = 0
   const ordered = [...repos].sort((a, b) => a.id.localeCompare(b.id))
@@ -80,13 +91,16 @@ export function planProjectSync(projects: RawProject[], repos: RepoRef[], manual
       })
     const current = linked[0]
     if (!current) {
-      create.push({ repoId: repo.id, title: syncTitle(repo), description: `${REPO_PATH_LABEL}${repo.repoPath}` })
+      const title = syncTitle(repo)
+      create.push({ repoId: repo.id, title, description: `${REPO_PATH_LABEL}${repo.repoPath}` })
+      folders.push({ repoId: repo.id, title, repoPath: repo.repoPath })
       continue
     }
     used.add(current.id)
+    folders.push({ repoId: repo.id, title: current.title, repoPath: repo.repoPath, projectId: current.id })
     const description = descriptionWithRepoPath(current.description, repo.repoPath)
     if (description === null) unchanged += 1
     else update.push({ repoId: repo.id, title: current.title, projectId: current.id, description })
   }
-  return { create, update, unchanged, unavailable }
+  return { create, update, folders, unchanged, unavailable }
 }

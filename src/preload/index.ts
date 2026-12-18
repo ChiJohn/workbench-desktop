@@ -154,6 +154,7 @@ const api: WorkbenchApi = {
     update: (id, req) => invoke(Channels.projectUpdate, id, req),
     remove: (id) => invoke(Channels.projectRemove, id),
     detectType: (dir) => invoke(Channels.projectDetectType, dir),
+    lookup: (id) => invoke(Channels.projectLookup, id),
     clone: (req) => invoke(Channels.projectClone, req),
     cancelClone: () => invoke(Channels.projectCancelClone)
   },
@@ -183,6 +184,13 @@ const api: WorkbenchApi = {
     hide: () => invoke(Channels.apifoxViewHide),
     cover: (covered) => invoke(Channels.apifoxViewCover, covered)
   },
+  commandWindow: {
+    show: () => invoke(Channels.commandWindowShow),
+    revealMain: () => invoke(Channels.commandWindowRevealMain)
+  },
+  float: {
+    place: (name, rect) => invoke(Channels.floatPlace, name, rect)
+  },
   stickyNote: {
     read: () => invoke(Channels.stickyNoteRead),
     write: (text) => invoke(Channels.stickyNoteWrite, text)
@@ -193,6 +201,14 @@ const api: WorkbenchApi = {
     toggle: (id) => invoke(Channels.todoToggle, id),
     remove: (id) => invoke(Channels.todoRemove, id),
     dispatch: (req) => invoke(Channels.todoDispatch, req)
+  },
+  localTask: {
+    list: () => invoke(Channels.localTaskList),
+    add: (input) => invoke(Channels.localTaskAdd, input),
+    update: (input) => invoke(Channels.localTaskUpdate, input),
+    remove: (id) => invoke(Channels.localTaskRemove, id),
+    restore: (id) => invoke(Channels.localTaskRestore, id),
+    dispatch: (req) => invoke(Channels.localTaskDispatch, req)
   },
   on: {
     registryChanged: (cb) => subscribe(Events.registryChanged, cb),
@@ -208,11 +224,12 @@ const api: WorkbenchApi = {
     reportOpen: (cb) => subscribe(Events.reportOpen, cb),
     knowledgeProgress: (cb) => subscribe(Events.knowledgeProgress, cb),
     vaultSearchOpen: (cb) => subscribe(Events.vaultSearchOpen, cb),
+    commandSearchToggle: (cb) => subscribe(Events.commandSearchToggle, cb),
     todoCompose: (cb) => subscribe(Events.todoCompose, cb),
     assistantOpen: (cb) => subscribe(Events.assistantOpen, cb),
     multicaOpen: (cb) => subscribe<string>(Events.multicaOpen, cb),
     multicaProject: (cb) => subscribe<string>(Events.multicaProject, cb),
-    multicaIssue: (cb) => subscribe<string | null>(Events.multicaIssue, cb),
+    multicaIssue: (cb) => subscribe<{ identifier: string | null; url: string }>(Events.multicaIssue, cb),
     apifoxOpen: (cb) => subscribe<string>(Events.apifoxOpen, cb),
     apifoxPage: (cb) => subscribe<{ url: string; title: string }>(Events.apifoxPage, cb),
     apifoxApi: (cb) => subscribe<ApifoxApiRef | null>(Events.apifoxApi, cb),

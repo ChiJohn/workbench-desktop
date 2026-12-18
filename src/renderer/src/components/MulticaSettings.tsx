@@ -12,6 +12,11 @@ const MATCH_LABELS: Record<NonNullable<MulticaProject['matchedBy']>, string> = {
   name: '按名称'
 }
 
+function directoryModeValue(modes: Record<string, string> | undefined, projectId: string): string {
+  const mode = modes?.[projectId]
+  return mode === 'worktree' || mode === 'in_place' ? mode : ''
+}
+
 export function MulticaSettings({ prefs, projects }: { prefs: MulticaPrefs; projects: Project[] }) {
   const qc = useQueryClient()
   const overview = useMulticaOverview()
@@ -29,7 +34,12 @@ export function MulticaSettings({ prefs, projects }: { prefs: MulticaPrefs; proj
       const result = await unwrap(api.multica.syncProjects())
       await refreshMultica(qc, true)
       const unavailable = result.unavailable > 0 ? `，跳过 ${result.unavailable} 个未在本机的仓库` : ''
-      toast.success(`新建 ${result.created.length} 个，补上路径 ${result.updated.length} 个，已对应 ${result.unchanged} 个${unavailable}`)
+      const directories =
+        result.directories.added + result.directories.updated > 0
+          ? `，本地目录新增 ${result.directories.added} 个、更新 ${result.directories.updated} 个`
+          : ''
+      toast.success(`新建 ${result.created.length} 个，补上路径 ${result.updated.length} 个，已对应 ${result.unchanged} 个${directories}${unavailable}`)
+      if (result.directories.skipped) toast.failure('本地目录没有挂上', result.directories.skipped)
       if (result.failed.length > 0) {
         toast.failure(
           `${result.failed.length} 个没有同步`,
@@ -105,23 +115,37 @@ export function MulticaSettings({ prefs, projects }: { prefs: MulticaPrefs; proj
         <small>复用桌面端的登录信息，令牌不经过工作台</small>
       </label>
 
+      <label id="settings-multica-mode">
+        <span>本地目录执行</span>
+        <select
+          value={prefs.localDirectoryMode === 'worktree' ? 'worktree' : 'in_place'}
+          disabled={save.isPending}
+          onChange={(e) => patch({ localDirectoryMode: e.target.value === 'worktree' ? 'worktree' : 'in_place' })}
+        >
+          <option value="in_place">直接在仓库目录里跑</option>
+          <option value="worktree">每个任务单独开 worktree</option>
+        </select>
+        <small>没单独设置的项目用这个。默认直接在目录里跑，同一时间一个任务。</small>
+      </label>
+
       <div className="button-row">
         <button className="btn" type="button" disabled={syncing || overview.isPending} onClick={() => void syncProjects()}>
           {syncing ? '正在同步…' : '同步项目'}
         </button>
       </div>
       <small className="hint">
-        把工作台里可用的仓库同步到当前 CLI 连接的工作区：没有对应项目就按 vault 目录名新建，描述里写上仓库路径。本地 Docker 要把上面的 profile 设为 local。
+        把工作台里可用的仓库同步到当前 CLI 连接的工作区：没有对应项目就按 vault 目录名新建，描述里写上仓库路径，并把仓库主目录挂到在线的本机守护进程。本地 Docker 要把上面的 profile 设为 local。
       </small>
 
-      {data && data.projects.length > 0 && (
+      <h3 id="settings-multica-projects" tabIndex={-1}>项目对应</h3>
+      {data && data.projects.length > 0 ? (
         <>
-          <h3>项目对应</h3>
           <table className="table compact">
             <thead>
               <tr>
                 <th>multica 项目</th>
                 <th>仓库</th>
+                <th>执行</th>
                 <th>方式</th>
               </tr>
             </thead>
@@ -132,14 +156,26 @@ export function MulticaSettings({ prefs, projects }: { prefs: MulticaPrefs; proj
                   <td>
                     <RepoSelect value={p.repoId ?? undefined} projects={projects} onChange={(id) => patch({ projectMap: { [p.id]: id } })} />
                   </td>
+                  <td>
+                    <select
+                      className="directory-mode"
+                      value={directoryModeValue(prefs.localDirectoryModes, p.id)}
+                      disabled={save.isPending}
+                      onChange={(e) => patch({ localDirectoryModes: { [p.id]: e.target.value } })}
+                    >
+                      <option value="">跟随默认</option>
+                      <option value="in_place">直接在目录里跑</option>
+                      <option value="worktree">单独 worktree</option>
+                    </select>
+                  </td>
                   <td className="muted">{p.matchedBy ? MATCH_LABELS[p.matchedBy] : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <small className="hint">自动对应：项目描述里的仓库目录，其次项目名等于 vault 项目目录名；手工选择优先，选「未关联仓库」恢复自动</small>
+          <small className="hint">自动对应：项目描述里的仓库目录，其次项目名等于 vault 项目目录名；手工选择优先，选「未关联仓库」恢复自动。执行选「跟随默认」就用上面的本地目录执行，改完要点同步项目才会写到 Multica。</small>
         </>
-      )}
+      ) : <p className="hint">加载或同步 Multica 项目后，可在这里单独配置执行模式。</p>}
     </section>
   )
 }

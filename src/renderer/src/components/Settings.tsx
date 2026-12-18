@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Prefs, RegistryResult, TapdBoard, TapdStatus } from '../../../shared/types'
+import { DEFAULT_GLOBAL_COMMAND_HOTKEY } from '../../../shared/commandWindow'
 import { ApiError, api, unwrap } from '../api'
 import { qk, refreshTapdBoard, useHostTools, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { MulticaSettings } from './MulticaSettings'
 import { KnowledgeSettings } from './KnowledgeSettings'
+import { LookupSettings } from './LookupSettings'
 import { ReportSettings } from './ReportSettings'
 
 interface Props {
@@ -18,6 +20,28 @@ interface Props {
   cnbStatus?: TapdStatus
   board?: TapdBoard
 }
+
+const SETTING_TARGETS = [
+  ['settings-vault', 'Obsidian Vault 路径', '笔记 初始化'],
+  ['settings-code-root', '代码根目录', '仓库 克隆'],
+  ['settings-window-hotkey', '唤起窗口', '快捷键 托盘 hotkey'],
+  ['settings-command-hotkey', '命令面板', '快捷键 搜索 Ctrl+P hotkey'],
+  ['settings-global-search', '全局命令搜索', '快捷键 搜索 浮窗 hotkey'],
+  ['settings-vault-hotkey', 'Vault 搜索', '快捷键 hotkey'],
+  ['settings-todo-hotkey', '新建待办', '快捷键 hotkey'],
+  ['settings-assistant-hotkey', '唤起助手', '快捷键 AI hotkey'],
+  ['settings-restore', '从 Vault 恢复偏好配置', '备份 恢复 backup'],
+  ['settings-tapd', 'TAPD', '令牌 任务 项目'],
+  ['settings-apifox', 'Apifox', '接口 令牌'],
+  ['settings-cnb', 'CNB', '构建 令牌'],
+  ['settings-multica-mode', 'Multica 默认执行模式', 'worktree in_place 本地目录'],
+  ['settings-multica-projects', 'Multica 项目对应', 'worktree in_place 仓库 项目执行模式'],
+  ['settings-report', '汇报', '周报 日报'],
+  ['settings-knowledge', '知识库', '笔记 AI'],
+  ['settings-lookup', '检索', '扫描 页面 接口'],
+  ['settings-links', '收藏入口', '快速链接'],
+  ['settings-repos', '仓库映射', '项目 注册表']
+] as const
 
 function TapdSettings({ status, board, disabled }: { status?: TapdStatus; board?: TapdBoard; disabled: string[] }) {
   const qc = useQueryClient()
@@ -166,7 +190,7 @@ function QuickLinkSettings() {
   return (
     <section className="card">
       <h2>收藏</h2>
-      <p className="hint">工具网站在顶栏「收藏」里添加。钉住的会出现在侧栏底部。</p>
+      <p className="hint">在顶栏「收藏」里添加、打开和管理工具网站。</p>
       <button className="btn btn-small" type="button" onClick={() => openWorkspace('bookmarks')}>
         打开收藏
       </button>
@@ -226,6 +250,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
   const qc = useQueryClient()
   const save = useSavePrefs()
   const [form, setForm] = useState<Prefs | null>(prefs ?? null)
+  const [settingsQuery, setSettingsQuery] = useState('')
   const [initing, setIniting] = useState(false)
   const tools = useHostTools(true)
   const needsVault = registryError instanceof ApiError && registryError.code === 'MAP_NOT_FOUND'
@@ -236,6 +261,10 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
 
   if (!form) return <div className="page hint">加载设置…</div>
 
+  const terms = settingsQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = terms.length ? SETTING_TARGETS.filter(([, title, keywords]) =>
+    terms.every((term) => `${title} ${keywords}`.toLowerCase().includes(term))
+  ) : []
   const set = <K extends keyof Prefs>(key: K, value: Prefs[K]) => setForm({ ...form, [key]: value })
 
   const pick = async () => {
@@ -283,6 +312,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
         codeRoot: form.codeRoot?.trim() ?? '',
         hotkey: form.hotkey.trim(),
         commandHotkey: form.commandHotkey?.trim() ?? '',
+        globalCommandHotkey: (form.globalCommandHotkey ?? DEFAULT_GLOBAL_COMMAND_HOTKEY).trim(),
         vaultSearchHotkey: form.vaultSearchHotkey?.trim() ?? '',
         todoHotkey: form.todoHotkey?.trim() ?? '',
         assistantHotkey: form.assistantHotkey?.trim() ?? '',
@@ -318,6 +348,22 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
       <div className="page-header">
         <h1>设置</h1>
       </div>
+      <div className="settings-search">
+        <input type="search" aria-label="搜索设置" placeholder="搜索设置，例如 worktree、快捷键、备份" value={settingsQuery} onChange={(event) => setSettingsQuery(event.target.value)} />
+        {terms.length > 0 && (
+          <div className="button-row" aria-label="设置搜索结果">
+            {matches.length === 0 && <span className="hint" role="status">没有匹配的设置。</span>}
+            {matches.map(([id, title]) => (
+              <button key={id} type="button" className="btn btn-small" onClick={(event) => {
+                const target = event.currentTarget.closest('.page')?.querySelector<HTMLElement>(`#${id}`)
+                target?.scrollIntoView({ block: 'center' })
+                const focusTarget = target?.matches('button') ? target : target?.querySelector<HTMLElement>('input:not([type="hidden"]), select, button') ?? target
+                focusTarget?.focus({ preventScroll: true })
+              }}>{title}</button>
+            ))}
+          </div>
+        )}
+      </div>
       {needsVault && <p className="hint">笔记目录还不存在，或里面还没有工作台的项目.md。确认下面的路径后，点「初始化 vault」。</p>}
       {tools.data && tools.data.some((tool) => !tool.ok) && (
         <section className="card">
@@ -334,7 +380,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
         </section>
       )}
       <form className="card form" onSubmit={submit}>
-        <label>
+        <label id="settings-vault">
           <span>Obsidian vault 路径</span>
           <div className="knowledge-row">
             <input className="mono" value={form.vaultPath} onChange={(e) => set('vaultPath', e.target.value)} />
@@ -347,7 +393,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           </div>
           <small>从 vault 的项目.md 读取项目列表。「初始化 vault」会建好工作台需要的目录、项目.md 和汇报模板，已有文件不会被覆盖</small>
         </label>
-        <label>
+        <label id="settings-code-root">
           <span>代码根目录</span>
           <div className="knowledge-row">
             <input
@@ -362,12 +408,12 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           </div>
           <small>克隆远程仓库时，默认放在这个目录下。本机有 D:\job\code 时会自动用它</small>
         </label>
-        <label>
+        <label id="settings-window-hotkey">
           <span>唤起窗口</span>
           <input className="mono" value={form.hotkey} onChange={(e) => set('hotkey', e.target.value)} />
           <small>全局快捷键，再次按下隐藏到托盘。例如 CommandOrControl+Alt+W</small>
         </label>
-        <label>
+        <label id="settings-command-hotkey">
           <span>命令面板</span>
           <input
             className="mono"
@@ -377,7 +423,17 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           />
           <small>窗口内快捷键，打开项目、任务和动作的搜索面板。默认 Ctrl+P，只在工作台聚焦时生效，留空则关闭</small>
         </label>
-        <label>
+        <label id="settings-global-search">
+          <span>全局命令搜索</span>
+          <input
+            className="mono"
+            value={form.globalCommandHotkey ?? DEFAULT_GLOBAL_COMMAND_HOTKEY}
+            placeholder={DEFAULT_GLOBAL_COMMAND_HOTKEY}
+            onChange={(e) => set('globalCommandHotkey', e.target.value)}
+          />
+          <small>默认 Ctrl+Alt+空格，只弹出搜索浮窗，不唤起主窗口。留空则关闭。</small>
+        </label>
+        <label id="settings-vault-hotkey">
           <span>Vault 搜索</span>
           <input
             className="mono"
@@ -387,7 +443,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           />
           <small>全局快捷键，按下后唤起窗口并打开 vault 快速搜索。留空则关闭</small>
         </label>
-        <label>
+        <label id="settings-todo-hotkey">
           <span>新建待办</span>
           <input
             className="mono"
@@ -397,7 +453,7 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           />
           <small>全局快捷键，唤起窗口并打开待办输入框。默认 Ctrl+Alt+T，留空则关闭</small>
         </label>
-        <label>
+        <label id="settings-assistant-hotkey">
           <span>唤起助手</span>
           <input
             className="mono"
@@ -447,27 +503,29 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {save.isPending ? '保存中…' : '保存'}
           </button>
-          <button className="btn" type="button" disabled={save.isPending} onClick={() => void restoreFromVault()}>
+          <button id="settings-restore" className="btn" type="button" disabled={save.isPending} onClick={() => void restoreFromVault()}>
             从 Vault 恢复偏好配置
           </button>
         </div>
       </form>
 
-      <TapdSettings status={tapdStatus} board={board} disabled={prefs?.tapd?.disabledWorkspaces ?? []} />
+      <div id="settings-tapd"><TapdSettings status={tapdStatus} board={board} disabled={prefs?.tapd?.disabledWorkspaces ?? []} /></div>
 
-      <ApifoxSettings status={apifoxStatus} />
+      <div id="settings-apifox"><ApifoxSettings status={apifoxStatus} /></div>
 
-      <CnbSettings status={cnbStatus} />
+      <div id="settings-cnb"><CnbSettings status={cnbStatus} /></div>
 
       <MulticaSettings prefs={prefs?.multica ?? {}} projects={registry?.projects ?? []} />
 
-      <ReportSettings prefs={prefs?.report ?? {}} />
+      <div id="settings-report"><ReportSettings prefs={prefs?.report ?? {}} /></div>
 
-      <KnowledgeSettings prefs={prefs?.knowledge ?? {}} />
+      <div id="settings-knowledge"><KnowledgeSettings prefs={prefs?.knowledge ?? {}} /></div>
 
-      <QuickLinkSettings />
+      <div id="settings-lookup"><LookupSettings prefs={prefs?.lookup ?? {}} /></div>
 
-      <section className="card">
+      <div id="settings-links"><QuickLinkSettings /></div>
+
+      <section className="card" id="settings-repos" tabIndex={-1}>
         <h2>仓库映射</h2>
         {registryError ? (
           <p className="error-text">{registryError.message}</p>

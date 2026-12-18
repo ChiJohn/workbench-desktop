@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AssistantClientAction, AssistantContext, AssistantMessage, AssistantMode, AssistantPending, AssistantSession, AssistantThreadSummary, ReportWriter } from '../../../shared/types'
-import { DEFAULT_ASSISTANT_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
+import { placePanel } from '../../../shared/fabPosition'
 import { assistantView } from '../../../shared/workspaceNav'
 import { api, unwrap } from '../api'
 import { usePrefs, useRegistry, useSavePrefs } from '../queries'
@@ -8,12 +8,20 @@ import { useReport } from '../stores/report'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { WRITER_OPTIONS } from './ReportsPage'
-import { useFabDrag } from '../useFabDrag'
+import { FloatHost, useFloatWindow } from './useFloatWindow'
 
 const MODES: { value: AssistantMode; label: string }[] = [
   { value: 'ask', label: '问答' },
   { value: 'act', label: '操作' }
 ]
+
+function assistantBox(fab: DOMRect): { x: number; y: number; width: number; height: number } {
+  const logOpen = Boolean(document.querySelector('.log-panel.open'))
+  const height = Math.max(240, Math.min(520, window.innerHeight - (logOpen ? 420 : 160)))
+  const width = 380
+  const origin = placePanel({ x: fab.left, y: fab.top }, { w: width, h: height }, { w: window.innerWidth, h: window.innerHeight }, fab.width, undefined, undefined, fab.height)
+  return { x: origin.x, y: origin.y, width, height }
+}
 
 function threadTime(updatedAt: number): string {
   const date = new Date(updatedAt)
@@ -51,7 +59,8 @@ export function AssistantDock() {
   const settingsOpen = useUi((s) => s.settingsOpen)
   const taskKey = useUi((s) => s.taskKey)
   const issueId = useUi((s) => s.issueId)
-  const [open, setOpen] = useState(false)
+  const open = useUi((s) => s.assistantOpen)
+  const setOpen = useUi((s) => s.setAssistantOpen)
   const [messages, setMessages] = useState<AssistantMessage[]>([])
   const [pending, setPending] = useState<AssistantPending | null>(null)
   const [draft, setDraft] = useState('')
@@ -64,6 +73,8 @@ export function AssistantDock() {
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const float = useFloatWindow('assistant', open)
+  const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
 
   const writer = prefs.data?.assistant?.writer ?? 'cursor'
   const mode = prefs.data?.assistant?.mode ?? 'ask'
@@ -79,13 +90,15 @@ export function AssistantDock() {
   )
   useEffect(() => {
     if (!open) return
+    float.body?.ownerDocument.defaultView?.focus()
     inputRef.current?.focus()
-  }, [open, focusTick])
+  }, [open, focusTick, float.body])
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.repeat) return
-      if (document.querySelector('.modal-mask')) return
+      const root = float.body?.ownerDocument ?? document
+      if (root.querySelector('.modal-mask')) return
       const ui = useUi.getState()
       if (ui.commandOpen || ui.settingsOpen) return
       event.preventDefault()
@@ -96,9 +109,12 @@ export function AssistantDock() {
       }
       setOpen(false)
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, historyOpen])
+    const hosts = new Set<Window>([window])
+    const child = float.body?.ownerDocument.defaultView
+    if (child) hosts.add(child)
+    hosts.forEach((host) => host.addEventListener('keydown', onKey, true))
+    return () => hosts.forEach((host) => host.removeEventListener('keydown', onKey, true))
+  }, [open, historyOpen, float.body])
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
   }, [messages, pending, progress, open])
@@ -203,27 +219,40 @@ export function AssistantDock() {
 
   const setWriter = (value: ReportWriter) => save.mutate({ assistant: { writer: value } })
   const setMode = (value: AssistantMode) => save.mutate({ assistant: { mode: value } })
-  const drag = useFabDrag('wb.fab.assistant', open)
-  const hotkey = prefs.data?.assistantHotkey
-  const hotkeyLabel = hotkey === '' ? '' : acceleratorLabel(hotkey || DEFAULT_ASSISTANT_HOTKEY)
+  useLayoutEffect(() => {
+    if (!open) return
+    const update = () => {
+      const node = document.querySelector('[data-tool="assistant"]')
+      if (!(node instanceof HTMLElement)) return
+      const rect = assistantBox(node.getBoundingClientRect())
+      setAnchor((current) => (current && current.x === rect.x && current.y === rect.y && current.width === rect.width && current.height === rect.height ? current : rect))
+      float.place(rect)
+    }
+    update()
+    const bar = document.querySelector('.toolbar-actions')
+    const observer = new MutationObserver(update)
+    if (bar) observer.observe(bar, { childList: true })
+    window.addEventListener('resize', update)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [open, float.body, float.place])
 
   return (
     <>
-      <button
-        ref={drag.fabRef}
-        className={`assistant-fab${drag.dragging ? ' dragging' : ''}`}
-        style={drag.fabStyle}
-        title={hotkeyLabel ? `助手（${hotkeyLabel}），按住可拖动` : '助手，按住可拖动'}
-        onPointerDown={drag.onPointerDown}
-        onClick={(event) => {
-          drag.onClick(event)
-          if (!event.defaultPrevented) setOpen(!open)
-        }}
-      >
-        AI
-      </button>
-      {open && (
-        <section ref={drag.setPanel} className="assistant-panel" style={drag.panelStyle}>
+      {open && (float.body || float.failed) && (
+        <FloatHost body={float.body}>
+          <section
+            className={`assistant-panel${float.body ? ' in-float' : ''}${float.expanded ? ' anchored' : ''}`}
+            style={
+              float.body && !float.expanded
+                ? undefined
+                : anchor
+                  ? { left: anchor.x, top: anchor.y, width: anchor.width, height: anchor.height, right: 'auto', bottom: 'auto' }
+                  : undefined
+            }
+          >
           <div className="assistant-head">
             <strong>助手</strong>
             <select value={writer} disabled={busy || save.isPending} onChange={(e) => setWriter(e.target.value as ReportWriter)}>
@@ -324,7 +353,8 @@ export function AssistantDock() {
               </button>
             )}
           </div>
-        </section>
+          </section>
+        </FloatHost>
       )}
     </>
   )

@@ -23,6 +23,7 @@ import { ProjectDetail } from './ProjectDetail'
 import { ReportsPage } from './ReportsPage'
 import { Settings } from './Settings'
 import { TasksPage } from './TasksPage'
+import { WorkspaceFullscreenButton } from './WorkspaceFullscreenButton'
 
 const ProjectPane = memo(ProjectDetail)
 const TasksPane = memo(TasksPage)
@@ -104,6 +105,10 @@ export function MainStage({
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return
       const ui = useUi.getState()
       if (ui.commandOpen || ui.settingsOpen || !ui.workspace) return
+      if (ui.workspaceFullscreen) {
+        ui.toggleWorkspaceFullscreen()
+        return
+      }
       if (document.querySelector('.modal-mask')) return
       const target = event.target
       if (
@@ -204,9 +209,9 @@ export function MainStage({
         inert={settingsOpen || undefined}
       >
         {projectId && (
-          <div className="project-pane" inert={overlay || undefined}>
+          <div key={projectId} className="project-pane" inert={overlay || undefined}>
             {project ? (
-              <ProjectPane project={project} status={status} prefs={prefs} />
+              <ProjectPane project={project} status={status} prefs={prefs} tasks={board.data?.items} />
             ) : (
               <div className="page hint">读取项目…</div>
             )}
@@ -247,6 +252,7 @@ export function MainStage({
                         )}
                         <span className="workspace-title">{WORKSPACE_LABELS[id]}</span>
                         <span className="spacer" />
+                        <WorkspaceFullscreenButton />
                         <button type="button" className="btn btn-small btn-ghost" onClick={closeWorkspace}>
                           关闭
                         </button>

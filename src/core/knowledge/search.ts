@@ -63,5 +63,6 @@ export function cleanSearch(hits: RawSearchHit[], limit = 12, project?: string):
     }
     if (snippets.length) groups.push({ file, snippets })
   }
-  return groups.sort((a, b) => rank(a.file, project) - rank(b.file, project) || a.file.localeCompare(b.file, 'zh')).slice(0, limit)
+  const lookupFirst = (file: string) => (file.endsWith('/检索.md') ? 0 : 1)
+  return groups.sort((a, b) => rank(a.file, project) - rank(b.file, project) || lookupFirst(a.file) - lookupFirst(b.file) || a.file.localeCompare(b.file, 'zh')).slice(0, limit)
 }

@@ -1,22 +1,28 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { commandQueryRank, matchesCommandQuery } from '../../../core/command/commandQuery'
 import { dirsMatch } from '../../../shared/aiTerminal'
 import { pickWorktree } from '../../../core/git/worktrees'
 import { DEFAULT_COMMAND_HOTKEY, matchAccelerator } from '../../../shared/accelerator'
+import { needsMainWindow, type CommandDestination } from '../../../shared/commandWindow'
 import { multicaIssuePage, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
 import { DEFAULT_QUICK_LINKS } from '../../../shared/quickLinks'
+import { recentWorkKey } from '../../../shared/recentWork'
 import type { Prefs, Project, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { TYPE_LABELS } from '../format'
+import { openRecentWork, recentWorkLabel, RECENT_GROUP_LABELS } from '../recentWork'
 import { openWith, selectWorktree, startScript, useMulticaPageUrl, useMulticaWebIssues, useWorktrees } from '../queries'
 import { ISSUE_STATUS_LABELS } from './AgentsPage'
 import { useRuns } from '../stores/runs'
+import { useRecentWork } from '../stores/recentWork'
 import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { ensureTerminal } from '../terminals'
 import { KIND_LABELS } from './TasksPage'
+import { useCommandWindow } from './useCommandWindow'
 
 interface CommandEntry {
   id: string
@@ -25,6 +31,7 @@ interface CommandEntry {
   subtitle?: string
   hint?: string
   keywords: string
+  destination?: CommandDestination
   run(ctrlKey?: boolean): void
 }
 
@@ -46,11 +53,31 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
   const showOverview = useUi((s) => s.showOverview)
   const openSettings = useUi((s) => s.openSettings)
   const sessions = useRuns((s) => s.sessions)
+  const recent = useRecentWork((s) => s.items)
   const pageUrl = useMulticaPageUrl()
   const multicaIssues = useMulticaWebIssues(pageUrl)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
+  const reset = useCallback(() => {
+    setQuery('')
+    setActiveIndex(0)
+  }, [])
+  const float = useCommandWindow(open, setOpen, reset)
+  const localTasks = useQuery({
+    queryKey: ['commandLocalTasks'],
+    queryFn: () => unwrap(api.localTask.list()),
+    enabled: open,
+    staleTime: 0,
+    retry: false
+  })
+  const todos = useQuery({
+    queryKey: ['commandTodos', prefs?.vaultPath],
+    queryFn: () => unwrap(api.todo.list()),
+    enabled: open && Boolean(prefs?.vaultPath),
+    staleTime: 0,
+    retry: false
+  })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -90,6 +117,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
         title: `${prefs?.repos[p.id]?.pinned ? '★ ' : ''}${p.name}`,
         subtitle: `${TYPE_LABELS[p.type]} · ${p.repoPath}`,
         hint: 'Enter 详情 / Ctrl+Enter 打开',
+        destination: p.available ? 'project-shortcut' : undefined,
         keywords: `${p.name} ${p.repoPath} ${TYPE_LABELS[p.type]} ${p.note}`.toLowerCase(),
         run: (ctrlKey) => {
           if (ctrlKey && p.available) void openWith(p.id, opener)
@@ -196,6 +224,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
         title: `${link.name} ↗`,
         subtitle: link.url,
         hint: '打开网页',
+        destination: 'external',
         keywords: `bookmark 书签 链接 ${link.name} ${link.url}`.toLowerCase(),
         run: () => void api.app.openExternal(link.url)
       })
@@ -235,6 +264,28 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       })
     }
 
+    for (const item of localTasks.data ?? []) {
+      list.push({
+        id: `local-task:${item.id}`,
+        group: '自建任务',
+        title: item.title,
+        subtitle: item.note || item.issue || undefined,
+        keywords: `自建任务 ${item.title} ${item.note} ${item.issue ?? ''}`.toLowerCase(),
+        run: () => useUi.getState().openLocalTask(item.id)
+      })
+    }
+
+    for (const item of todos.data ?? []) {
+      list.push({
+        id: `todo:${item.id}`,
+        group: '待办',
+        title: item.text,
+        subtitle: item.done ? '已完成' : item.issue ?? undefined,
+        keywords: `待办 todo ${item.text} ${item.issue ?? ''}`.toLowerCase(),
+        run: () => useUi.getState().focusTodo(item.id)
+      })
+    }
+
     const project = projects.find((item) => item.id === projectId)
     const trees = worktrees.data ?? []
     if (project && trees.length > 1) {
@@ -261,16 +312,40 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
     }
 
     return list
-  }, [projects, prefs, tapdItems, multicaIssues.data, sessions, focusProject, openWorkspace, openApifox, showOverview, openSettings, projectId, worktrees.data, qc])
+  }, [projects, prefs, tapdItems, multicaIssues.data, sessions, focusProject, openWorkspace, openApifox, showOverview, openSettings, projectId, worktrees.data, localTasks.data, todos.data, qc])
 
   const filtered = useMemo(() => {
     const terms = query.trim()
-    if (!terms) return entries.slice(0, 40)
+    if (!terms) {
+      const recentEntries: CommandEntry[] = []
+      const represented = new Set<string>()
+      for (const item of recent) {
+        const existingId = item.kind === 'project' ? `proj:${item.id}` : item.kind === 'tapd' ? `tapd:${item.id}` : null
+        const existing = existingId ? entries.find((entry) => entry.id === existingId) : undefined
+        if (item.kind === 'project' && !existing) continue
+        if (existingId) represented.add(existingId)
+        recentEntries.push({
+          id: `recent:${recentWorkKey(item)}`,
+          group: '继续工作',
+          title: recentWorkLabel(item),
+          subtitle: item.kind === 'multica' ? `Multica · ${item.id} · ${new URL(item.url).host}` : RECENT_GROUP_LABELS[item.kind],
+          hint: item.kind === 'project' ? existing?.hint : '继续',
+          destination: existing?.destination,
+          keywords: '',
+          run: (ctrlKey) => {
+            if (ctrlKey && item.kind === 'project' && existing) existing.run(ctrlKey)
+            else openRecentWork(item)
+          }
+        })
+        if (recentEntries.length === 6) break
+      }
+      return [...recentEntries, ...entries.filter((entry) => !represented.has(entry.id))].slice(0, 40)
+    }
     return entries
       .filter((entry) => matchesCommandQuery(entry.keywords, terms))
       .sort((a, b) => commandQueryRank(b.keywords, terms) - commandQueryRank(a.keywords, terms))
       .slice(0, 50)
-  }, [entries, query])
+  }, [entries, query, recent])
 
   useEffect(() => {
     setActiveIndex(0)
@@ -287,21 +362,34 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
 
   const execute = (entry: CommandEntry | undefined, ctrlKey?: boolean) => {
     if (!entry) return
-    setOpen(false)
+    const reveal = float.host && needsMainWindow(entry.destination, ctrlKey)
+    float.dismiss()
+    if (reveal) void unwrap(api.commandWindow.revealMain()).catch((error) => toast.error(error, '无法唤起工作台'))
     entry.run(ctrlKey)
   }
 
-  return (
-    <div className="modal-mask cmdk-mask" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="cmdk-dialog">
+  const panel = (
+    <div className={float.host ? 'cmdk-float' : 'modal-mask cmdk-mask'} onMouseDown={(e) => e.target === e.currentTarget && float.dismiss()}>
+      <div
+        className="cmdk-dialog"
+        role="dialog"
+        aria-label="工作台搜索"
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.keyCode === 229) return
+          e.preventDefault()
+          float.dismiss()
+        }}
+      >
         <div className="cmdk-input-wrap">
           <input
             autoFocus
+            aria-label="搜索项目、任务和命令"
             className="cmdk-input"
             value={query}
-            placeholder="搜索项目、工作树、常用脚本、Multica 任务、TAPD 单子、收藏链接或页面…"
+            placeholder="搜索项目、任务、待办、脚本、收藏或页面…"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
                 setActiveIndex((i) => (filtered.length ? (i + 1) % filtered.length : 0))
@@ -311,9 +399,6 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
               } else if (e.key === 'Enter') {
                 e.preventDefault()
                 execute(filtered[activeIndex], e.ctrlKey || e.metaKey)
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                setOpen(false)
               }
             }}
           />
@@ -349,4 +434,5 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       </div>
     </div>
   )
+  return float.host ? createPortal(panel, float.host) : panel
 }

@@ -26,7 +26,9 @@ import { detectWechatCli } from '../core/release/devtoolsPath'
 import { cursorAgentInstalled, hostTools } from '../core/setup/hostTools'
 import { dispatchDescription } from '../core/multica/multicaService'
 import { resolveRepoPath } from '../core/git/worktrees'
+import { LocalTaskStore } from '../core/localTask/store'
 import { AppError, toErrorInfo, wrap } from '../core/result'
+import { DEFAULT_GLOBAL_COMMAND_HOTKEY } from '../shared/commandWindow'
 import { multicaPanelUrl } from '../shared/multicaWeb'
 import { remoteWebUrl } from '../shared/repoUrl'
 import { findMiniprogramRoot, resolveMiniprogramRoot } from '../core/launcher/launcherService'
@@ -34,6 +36,7 @@ import { buildReleaseInfo } from '../core/release/releaseInfo'
 import { readScripts } from '../core/runner/packageScripts'
 import { initVault } from '../core/vault/initVault'
 import { detectType } from '../core/registry/detectType'
+import { writeProjectLookup } from '../core/lookup/scanRepo'
 import { defaultAiSessionRoots, listAiSessions } from '../core/shell/aiSessions'
 import { Channels, Events, type FetchAllMap, type StatusMap } from '../shared/ipc'
 import type {
@@ -58,6 +61,7 @@ import type {
   AssistantContext,
   CloneRequest,
   ProjectType,
+  LookupResult,
   ProjectWriteRequest,
   ShellOpenOptions,
   TapdBatchResult,
@@ -74,6 +78,7 @@ import type { MulticaPanel, ViewBounds } from './multicaView'
 import type { ReportController } from './report'
 import type { KnowledgeController } from './knowledge'
 import { AssistantThreadStore } from '../core/assistant/threads'
+import { registerFloatWindows } from './floatWindows'
 import { AssistantController } from './assistant'
 import type { ProjectAdmin } from '../core/registry/projectAdmin'
 import type { RepoClone } from '../core/registry/repoClone'
@@ -137,6 +142,7 @@ async function availableProjects({ registry }: Services): Promise<Project[]> {
 }
 
 export function registerIpc({ services, hotkey, poller, report, knowledge, projects, clones, multicaPanel, apifoxPanel, send }: IpcDeps): void {
+  registerFloatWindows()
   const { registry, git, runner, launcher, prefs, release, tapd, tapdToken, apifoxToken, cnbToken, multica } = services
   const align = new AlignController({
     vault: () => prefs.get().vaultPath,
@@ -801,6 +807,14 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return null
   })
   handle(Channels.projectDetectType, (dir: string): Promise<ProjectType> => detectType(dir))
+  handle(Channels.projectLookup, async (id: string): Promise<LookupResult> => {
+    const project = (await registry.current()).projects.find((item) => item.id === id)
+    if (!project) throw new AppError('PROJECT_NOT_FOUND', '找不到这个项目')
+    if (!project.available) throw new AppError('PROJECT_UNAVAILABLE', project.unavailableReason || '项目不可用')
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    return writeProjectLookup({ vaultPath: prefs.get().vaultPath, projectName: project.name, obsidianLink: project.obsidianLink, repoPath: project.repoPath, today })
+  })
   handle(Channels.projectClone, (req: CloneRequest) => clones.clone(req.url, req.dest, (progress) => send(Events.projectCloneProgress, progress)))
   handle(Channels.projectCancelClone, () => {
     void clones.cancel()
@@ -813,6 +827,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const prev = prefs.get()
     const { tapdTokenEnc: _tapd, apifoxTokenEnc: _apifox, cnbTokenEnc: _cnb, ...safePatch } = patch
     if (safePatch.hotkey && safePatch.hotkey !== prev.hotkey) hotkey.apply('window', safePatch.hotkey)
+    if (safePatch.globalCommandHotkey !== undefined && safePatch.globalCommandHotkey !== (prev.globalCommandHotkey ?? DEFAULT_GLOBAL_COMMAND_HOTKEY)) {
+      hotkey.apply('commandSearch', safePatch.globalCommandHotkey)
+    }
     if (safePatch.vaultSearchHotkey !== undefined && safePatch.vaultSearchHotkey !== (prev.vaultSearchHotkey ?? '')) {
       hotkey.apply('vaultSearch', safePatch.vaultSearchHotkey)
     }
@@ -872,6 +889,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       } catch {
         // ignore hotkey conflict on restore
       }
+    }
+    if (backup.globalCommandHotkey !== undefined && backup.globalCommandHotkey !== (prefs.get().globalCommandHotkey ?? DEFAULT_GLOBAL_COMMAND_HOTKEY)) {
+      hotkey.apply('commandSearch', backup.globalCommandHotkey)
     }
     const next = prefs.update(backup)
     multica.reset()
@@ -986,6 +1006,46 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return { items, close }
   })
   handle(Channels.todoRemove, (id: string) => todo.remove(id))
+
+  const localTasks = new LocalTaskStore(join(app.getPath('userData'), 'local-tasks.json'))
+  handle(Channels.localTaskList, () => localTasks.list())
+  handle(Channels.localTaskAdd, (input: { title: string; note?: string }) => localTasks.add(input))
+  handle(Channels.localTaskUpdate, (input: { id: string; title?: string; note?: string; status?: 'todo' | 'doing' | 'done'; pinned?: boolean }) =>
+    localTasks.update(input.id, input)
+  )
+  handle(Channels.localTaskRemove, (id: string) => localTasks.remove(id))
+  handle(Channels.localTaskRestore, (id: string) => localTasks.restore(id))
+  handle(
+    Channels.localTaskDispatch,
+    async (req: { id: string; title: string; description?: string; projectId: string | null; agentId: string | null }) => {
+      const items = localTasks.list()
+      const item = items.find((task) => task.id === req.id)
+      if (!item) throw new AppError('LOCAL_TASK_NOT_FOUND', '没有这条任务')
+      if (item.issue) throw new AppError('LOCAL_TASK_ALREADY_DISPATCHED', `已派单 ${item.issue}`)
+      const title = req.title.trim() || item.title
+      const rawDesc = req.description?.trim() || item.note || item.title
+      await registry.current().catch(() => null)
+      const catalog = req.projectId ? await multica.localCatalog().catch(() => null) : null
+      const mp = catalog?.projects.find((project) => project.id === req.projectId) ?? null
+      const repo = mp?.repoId ? registry.cachedProjects().find((p) => p.id === mp.repoId) : undefined
+      const uaLoc = repo ? resolveProjectUaLocation(prefs.get().vaultPath, repo) : null
+      const uaContext =
+        repo && uaLoc?.graphDir
+          ? buildUaDispatchContext(repo.repoPath, `${title}\n${rawDesc}`, 6, {
+              graphDir: uaLoc.graphDir,
+              graphRel: uaLoc.graphRel
+            })
+          : null
+      const description = uaContext
+        ? `## 仓库\n\n\`${repo!.repoPath}\`\n\n## 描述\n\n${rawDesc}\n\n${uaContext}\n`
+        : repo
+          ? `## 仓库\n\n\`${repo.repoPath}\`\n\n## 描述\n\n${rawDesc}\n`
+          : rawDesc
+      const issue = await multica.createIssue({ title, description, projectId: req.projectId, agentId: req.agentId })
+      if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
+      return localTasks.markDispatched(req.id, issue.identifier)
+    }
+  )
   handle(
     Channels.todoDispatch,
     async (req: { id: string; title: string; description?: string; projectId: string | null; agentId: string | null }) => {

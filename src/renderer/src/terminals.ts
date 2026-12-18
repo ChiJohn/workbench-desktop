@@ -82,7 +82,7 @@ function create(id: string, interactive: boolean): Entry {
     const key = e.key.toLowerCase()
 
     // 让全局快捷键（Ctrl+P 命令面板、Ctrl+` 切换终端、F12 DevTools）冒泡到 window，不被终端吞成控制字符
-    if ((ctrl && (key === 'p' || e.key === '`' || e.code === 'Backquote')) || e.key === 'F12') {
+    if ((ctrl && (key === 'p' || e.key === '`' || e.code === 'Backquote' || e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'F12') {
       return false
     }
 

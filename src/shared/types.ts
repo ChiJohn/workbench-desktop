@@ -44,6 +44,12 @@ export interface ProjectWriteRequest {
   createHomepage?: boolean
 }
 
+export interface LookupResult {
+  path: string
+  pages: number
+  apis: number
+}
+
 export interface CloneRequest {
   url: string
   dest: string
@@ -222,6 +228,7 @@ export type OpenerKind = 'cursor' | 'terminal' | 'explorer' | 'wechat'
 export interface RepoPrefs {
   pinned?: boolean
   favoriteScripts?: string[]
+  apifoxUrl?: string
   /** 列表中双击项目时使用 */
   defaultOpener?: OpenerKind
   /** 覆盖自动探测的小程序根目录 */
@@ -245,6 +252,21 @@ export interface TodoItem {
   done: boolean
   /** multica issue identifier，如 JIN-128 */
   issue: string | null
+}
+
+export type LocalTaskStatus = 'todo' | 'doing' | 'done'
+
+/** 工作台里手建的任务，只存在本机 */
+export interface LocalTask {
+  id: string
+  title: string
+  note: string
+  status: LocalTaskStatus
+  pinned?: boolean
+  /** multica issue identifier，如 JIN-128。还没派单时为空 */
+  issue: string | null
+  createdAt: number
+  updatedAt: number
 }
 
 /** 勾上待办或流转 TAPD 后，同步本机 Multica 的结果。没有关联时编号为空。 */
@@ -383,7 +405,7 @@ export interface UaDiffImpact {
 export interface QuickLink {
   name: string
   url: string
-  /** false 时不出现在侧栏。未设置视为钉住，兼容原来的快速入口 */
+  /** 旧版侧栏置顶偏好，保留用于兼容已保存的收藏 */
   pinned?: boolean
 }
 
@@ -393,6 +415,8 @@ export interface Prefs {
   hotkey: string
   /** 窗口内命令面板快捷键。空字符串表示关闭，默认 Ctrl+P */
   commandHotkey?: string
+  /** 独立命令搜索浮窗的全局快捷键，空字符串表示关闭 */
+  globalCommandHotkey?: string
   /** Electron accelerator 格式。空字符串表示不注册 Vault 搜索快捷键 */
   vaultSearchHotkey?: string
   /** Electron accelerator 格式。空字符串表示不注册新建待办快捷键 */
@@ -416,9 +440,11 @@ export interface Prefs {
   multica?: MulticaPrefs
   report?: ReportPrefs
   knowledge?: KnowledgePrefs
+  /** 项目检索稿的定时更新 */
+  lookup?: LookupPrefs
   /** 克隆远程仓库时的默认父目录 */
   codeRoot?: string
-  /** 侧栏底部的快速入口，未设置时用默认列表 */
+  /** 顶栏收藏，未设置时用默认列表 */
   quickLinks?: QuickLink[]
   /** 悬浮助手自己的引擎和模式，不影响汇报、知识的选择 */
   assistant?: AssistantPrefs
@@ -499,6 +525,15 @@ export interface ReportReminderPrefs {
   daily?: string
   weekly?: string
   monthly?: string
+}
+
+export interface LookupPrefs {
+  /** 默认开启。关掉后不再按时扫描 */
+  enabled?: boolean
+  /** HH:mm，默认 09:00，仅工作日 */
+  time?: string
+  /** 最近一次跑完的日期 YYYY-MM-DD */
+  lastRun?: string
 }
 
 export interface KnowledgePrefs {
@@ -628,6 +663,10 @@ export interface MulticaPrefs {
   /** multica 项目 id → 仓库项目 id；空字符串表示删除 */
   projectMap?: Record<string, string>
   lastAgentId?: string
+  /** 同步时挂上的本地目录怎么跑。缺省 in_place。没单独指定的项目用这个。 */
+  localDirectoryMode?: 'in_place' | 'worktree'
+  /** multica 项目 id → 执行模式。空字符串表示删掉，改回跟随 localDirectoryMode */
+  localDirectoryModes?: Record<string, string>
 }
 
 export type MulticaAssigneeType = 'agent' | 'member' | 'squad'
@@ -741,6 +780,8 @@ export interface MulticaProjectSyncResult {
   /** 本机目录不存在，跳过 */
   unavailable: number
   failed: { title: string; message: string }[]
+  /** 挂到在线本机守护进程上的本地目录 */
+  directories: { added: number; updated: number; unchanged: number; skipped?: string }
 }
 
 export interface MulticaDispatchResult {
