@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ReportKind } from '../../../shared/types'
 import { COMPANY_APIFOX_WEB_URL, type ApifoxApiRef } from '../../../shared/apifoxWeb'
 import { multicaIssueKeyFromUrl } from '../../../shared/multicaWeb'
+import type { SettingsJumpTarget } from '../../../shared/settingsCatalog'
 import {
   clearProject,
   clickProject,
@@ -28,6 +29,7 @@ interface UiState {
   workspace: WorkspaceId | null
   openedWorkspaces: WorkspaceId[]
   settingsOpen: boolean
+  settingsTarget: (SettingsJumpTarget & { nonce: number }) | null
   search: string
   logOpen: boolean
   /** 终端/日志面板停靠位置（类似 Chrome DevTools） */
@@ -67,7 +69,8 @@ interface UiState {
   clickProject(id: string): void
   showOverview(): void
   clearProject(): void
-  openSettings(): void
+  openSettings(target?: SettingsJumpTarget): void
+  clearSettingsTarget(): void
   closeSettings(): void
   toggleSettings(): void
   escapeWorkspace(): void
@@ -196,6 +199,7 @@ export const useUi = create<UiState>((set) => ({
   apifoxTitle: '',
   apifoxApi: null,
   settingsOpen: false,
+  settingsTarget: null,
   search: '',
   logOpen: true,
   logDock: loadLogDock(),
@@ -225,9 +229,18 @@ export const useUi = create<UiState>((set) => ({
   clickProject: (id) => set((state) => clickProject(navOf(state), id)),
   showOverview: () => set((state) => settle(state, showOverview(navOf(state)))),
   clearProject: () => set((state) => clearProject(navOf(state))),
-  openSettings: () => set((state) => openSettings(navOf(state))),
-  closeSettings: () => set((state) => closeSettings(navOf(state))),
-  toggleSettings: () => set((state) => toggleSettings(navOf(state))),
+  openSettings: (target) =>
+    set((state) => ({
+      ...openSettings(navOf(state)),
+      ...(target ? { settingsTarget: { ...target, nonce: (state.settingsTarget?.nonce ?? 0) + 1 } } : {})
+    })),
+  clearSettingsTarget: () => set({ settingsTarget: null }),
+  closeSettings: () => set((state) => ({ ...closeSettings(navOf(state)), settingsTarget: null })),
+  toggleSettings: () =>
+    set((state) => {
+      const next = toggleSettings(navOf(state))
+      return next.settingsOpen ? next : { ...next, settingsTarget: null }
+    }),
   escapeWorkspace: () => set((state) => settle(state, escapeWorkspace(navOf(state), state.returnWorkspace))),
   setSearch: (search) => set({ search }),
   setLogOpen: (logOpen) =>

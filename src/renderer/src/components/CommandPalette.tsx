@@ -9,6 +9,7 @@ import { needsMainWindow, type CommandDestination } from '../../../shared/comman
 import { multicaIssuePage, normalizeMulticaWebUrl } from '../../../shared/multicaWeb'
 import { DEFAULT_QUICK_LINKS } from '../../../shared/quickLinks'
 import { recentWorkKey } from '../../../shared/recentWork'
+import { SETTINGS_GROUPS, SETTINGS_TARGETS, settingsGroupById } from '../../../shared/settingsCatalog'
 import type { Prefs, Project, TapdItem } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { TYPE_LABELS } from '../format'
@@ -32,6 +33,7 @@ interface CommandEntry {
   hint?: string
   keywords: string
   destination?: CommandDestination
+  searchOnly?: boolean
   run(ctrlKey?: boolean): void
 }
 
@@ -215,6 +217,33 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
       })
     }
 
+    // 3.5 设置分组与具体设置项（输入关键词时命中，可直接跳转到对应分组和字段）
+    for (const group of SETTINGS_GROUPS) {
+      list.push({
+        id: `settings-group:${group.id}`,
+        group: '设置',
+        title: `设置：${group.label}`,
+        subtitle: group.description,
+        hint: '打开分组',
+        searchOnly: true,
+        keywords: `settings 设置 配置 ${group.label} ${group.description} ${group.keywords}`.toLowerCase(),
+        run: () => openSettings({ group: group.id })
+      })
+    }
+    for (const target of SETTINGS_TARGETS) {
+      const group = settingsGroupById(target.group)
+      list.push({
+        id: `settings-item:${target.id}`,
+        group: '设置',
+        title: `设置：${target.title}`,
+        subtitle: group.label,
+        hint: '定位设置',
+        searchOnly: true,
+        keywords: `settings 设置 配置 ${group.label} ${target.title} ${target.keywords}`.toLowerCase(),
+        run: () => openSettings({ group: target.group, elementId: target.id })
+      })
+    }
+
     // 4. 收藏书签
     const links = prefs?.quickLinks ?? DEFAULT_QUICK_LINKS
     for (const link of links) {
@@ -339,7 +368,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
         })
         if (recentEntries.length === 6) break
       }
-      return [...recentEntries, ...entries.filter((entry) => !represented.has(entry.id))].slice(0, 40)
+      return [...recentEntries, ...entries.filter((entry) => !entry.searchOnly && !represented.has(entry.id))].slice(0, 40)
     }
     return entries
       .filter((entry) => matchesCommandQuery(entry.keywords, terms))
@@ -386,7 +415,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
             aria-label="搜索项目、任务和命令"
             className="cmdk-input"
             value={query}
-            placeholder="搜索项目、任务、待办、脚本、收藏或页面…"
+            placeholder="搜索项目、任务、待办、脚本、设置或页面…"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return

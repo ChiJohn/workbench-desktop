@@ -229,3 +229,23 @@ export function IconAlert(props: IconProps) {
     </Icon>
   )
 }
+
+export function IconKeyboard(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8" />
+    </Icon>
+  )
+}
+
+export function IconPlug(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 22v-5" />
+      <path d="M9 8V2" />
+      <path d="M15 8V2" />
+      <path d="M18 8v4a6 6 0 0 1-12 0V8z" />
+    </Icon>
+  )
+}
