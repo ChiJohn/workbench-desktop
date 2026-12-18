@@ -99,35 +99,37 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
       {!project.available ? (
         <div className="card error-text">项目不可用：{project.unavailableReason}</div>
       ) : (
-        <div className="project-detail-grid">
-          <div className="project-detail-main">
-            <ProjectGitCard project={project} repoStatus={r} />
+        <>
+          <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
 
-            {project.type === 'miniapp' && (
-              <CollapsibleCard storageKey="release" title="小程序发版">
-                <ReleaseCard key={project.id} project={project} prefs={prefs} />
+          <div className="project-detail-grid">
+            <div className="project-detail-main">
+              <ProjectGitCard project={project} repoStatus={r} />
+
+              {project.type === 'miniapp' && (
+                <CollapsibleCard storageKey="release" title="小程序发版">
+                  <ReleaseCard key={project.id} project={project} prefs={prefs} />
+                </CollapsibleCard>
+              )}
+
+              <CollapsibleCard storageKey="scripts" title="脚本">
+                <ScriptList projectId={project.id} prefs={prefs} />
               </CollapsibleCard>
-            )}
+            </div>
 
-            <CollapsibleCard storageKey="scripts" title="脚本">
-              <ScriptList projectId={project.id} prefs={prefs} />
-            </CollapsibleCard>
+            <div className="project-detail-side">
+              <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
+
+              <RepoAgentCard project={project} />
+
+              <UaCard
+                projectId={project.id}
+                available={project.available}
+                headCommit={r?.ok ? (r.data.lastCommit?.hash ?? null) : null}
+              />
+            </div>
           </div>
-
-          <div className="project-detail-side">
-            <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
-
-            <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
-
-            <RepoAgentCard project={project} />
-
-            <UaCard
-              projectId={project.id}
-              available={project.available}
-              headCommit={r?.ok ? (r.data.lastCommit?.hash ?? null) : null}
-            />
-          </div>
-        </div>
+        </>
       )}
     </div>
   )
