@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import type { AgentChatMessage, AgentChatMode, AgentProvider } from '../../../shared/types'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { AgentChatMessage, AgentChatMode, AgentModelOption, AgentProvider } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { openAgentChat, openAgentInTerminal } from '../openChat'
 import { useAgentChats } from '../stores/agentChats'
@@ -25,6 +25,9 @@ const QUICK_PROMPTS = [
   '检查当前 git diff 有没有潜在问题',
   '梳理最近的提交改动'
 ]
+
+const AUTO_MODEL_OPTION: AgentModelOption = { id: 'auto', label: 'Auto（默认）', isDefault: true }
+const MAX_VISIBLE_MODELS = 80
 
 function activitySummary(msg: AgentChatMessage): string {
   const parts: string[] = []
@@ -51,6 +54,7 @@ async function copyText(text: string, label: string) {
 }
 
 export function ChatTabView({ chatId, projectId, active }: Props) {
+  const queryClient = useQueryClient()
   const session = useAgentChats((s) => s.sessions[chatId])
   const providersQuery = useQuery({
     queryKey: ['agentProviders'],
@@ -61,8 +65,78 @@ export function ChatTabView({ chatId, projectId, active }: Props) {
   const [sending, setSending] = useState(false)
   const [activityOpen, setActivityOpen] = useState<Record<string, boolean>>({})
   const [nearBottom, setNearBottom] = useState(true)
+  const [modelOpen, setModelOpen] = useState(false)
+  const [modelQuery, setModelQuery] = useState('')
+  const [modelActiveIdx, setModelActiveIdx] = useState(0)
+  const [modelRefreshing, setModelRefreshing] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const modelWrapRef = useRef<HTMLDivElement>(null)
+  const modelSearchRef = useRef<HTMLInputElement>(null)
+
+  const modelsQuery = useQuery({
+    queryKey: ['agentModels', session?.provider ?? 'cursor'],
+    queryFn: () => unwrap(api.agent.models(session?.provider ?? 'cursor')),
+    enabled: Boolean(modelOpen && session?.provider === 'cursor'),
+    staleTime: 10 * 60_000,
+    retry: false
+  })
+
+  useEffect(() => {
+    if (!modelOpen) return
+    setModelQuery('')
+    setModelActiveIdx(0)
+    const timer = window.setTimeout(() => modelSearchRef.current?.focus(), 0)
+    const onPointerDown = (event: MouseEvent) => {
+      if (modelWrapRef.current && !modelWrapRef.current.contains(event.target as Node)) {
+        setModelOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('mousedown', onPointerDown)
+    }
+  }, [modelOpen])
+
+  const allModels = useMemo(() => {
+    const raw = modelsQuery.data ?? []
+    const withoutAuto = raw.filter((m) => m.id !== 'auto')
+    return [AUTO_MODEL_OPTION, ...withoutAuto]
+  }, [modelsQuery.data])
+
+  const trimmedModelQuery = modelQuery.trim()
+  const filteredModels = useMemo(() => {
+    if (!trimmedModelQuery) return allModels
+    const q = trimmedModelQuery.toLowerCase()
+    return allModels.filter(
+      (m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)
+    )
+  }, [allModels, trimmedModelQuery])
+
+  const hasExactModelMatch = useMemo(() => {
+    if (!trimmedModelQuery) return true
+    const q = trimmedModelQuery.toLowerCase()
+    return allModels.some((m) => m.id.toLowerCase() === q)
+  }, [allModels, trimmedModelQuery])
+
+  const pickerItems = useMemo(() => {
+    const base = filteredModels.slice(0, MAX_VISIBLE_MODELS).map((option) => ({
+      key: option.id,
+      id: option.id,
+      label: option.label,
+      custom: false
+    }))
+    if (trimmedModelQuery && !hasExactModelMatch) {
+      base.unshift({
+        key: `__custom__:${trimmedModelQuery}`,
+        id: trimmedModelQuery,
+        label: `使用自定义模型`,
+        custom: true
+      })
+    }
+    return base
+  }, [filteredModels, trimmedModelQuery, hasExactModelMatch])
 
   useEffect(() => {
     if (session) return
@@ -161,6 +235,60 @@ export function ChatTabView({ chatId, projectId, active }: Props) {
     }
   }
 
+  const selectModel = async (modelId: string) => {
+    const normalized = modelId.trim() === 'auto' ? null : modelId.trim() || null
+    setModelOpen(false)
+    if (normalized === session.selectedModel || running) return
+    try {
+      await unwrap(api.agent.setModel(session.id, normalized))
+    } catch (error) {
+      toast.error(error, '切换模型失败')
+    }
+  }
+
+  const refreshModels = async () => {
+    if (modelRefreshing || session.provider !== 'cursor') return
+    setModelRefreshing(true)
+    try {
+      const fresh = await unwrap(api.agent.models(session.provider, true))
+      queryClient.setQueryData(['agentModels', session.provider], fresh)
+      if (fresh.length === 0) toast.failure('未获取到模型列表', '可直接在搜索框输入模型 ID 回车使用')
+    } catch (error) {
+      toast.error(error, '刷新模型列表失败')
+    } finally {
+      setModelRefreshing(false)
+    }
+  }
+
+  const onModelSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setModelOpen(false)
+      inputRef.current?.focus()
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (pickerItems.length > 0) setModelActiveIdx((i) => (i + 1) % pickerItems.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (pickerItems.length > 0) setModelActiveIdx((i) => (i - 1 + pickerItems.length) % pickerItems.length)
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      const item = pickerItems[modelActiveIdx] ?? pickerItems[0]
+      if (item) {
+        void selectModel(item.id)
+      } else if (trimmedModelQuery) {
+        void selectModel(trimmedModelQuery)
+      }
+    }
+  }
+
+  const selectedModelId = session.selectedModel ?? 'auto'
+  const selectedModelLabel = (() => {
+    if (!session.selectedModel) return 'Auto'
+    const matched = allModels.find((m) => m.id === session.selectedModel)
+    return matched ? matched.label : session.selectedModel
+  })()
+
   const switchProvider = async (next: AgentProvider) => {
     if (next === session.provider) return
     if (next !== 'cursor') {
@@ -198,7 +326,7 @@ export function ChatTabView({ chatId, projectId, active }: Props) {
           type="button"
           className="btn btn-small btn-ghost"
           title={session.remoteSessionId ? '在终端 Tab 中继续该会话' : '在终端 Tab 中打开交互式 CLI'}
-          onClick={() => void openAgentInTerminal(projectId, session.provider, session.remoteSessionId)}
+          onClick={() => void openAgentInTerminal(projectId, session.provider, session.remoteSessionId, session.selectedModel)}
         >
           在终端打开
         </button>
@@ -388,24 +516,112 @@ export function ChatTabView({ chatId, projectId, active }: Props) {
                 </select>
 
                 {session.provider === 'cursor' && (
-                  <div className="chat-mode-seg" role="group" aria-label="对话模式">
-                    <button
-                      type="button"
-                      className={`chat-mode-btn${session.mode === 'agent' ? ' active' : ''}`}
-                      disabled={running}
-                      onClick={() => void changeMode('agent')}
-                    >
-                      Agent
-                    </button>
-                    <button
-                      type="button"
-                      className={`chat-mode-btn${session.mode === 'ask' ? ' active' : ''}`}
-                      disabled={running}
-                      onClick={() => void changeMode('ask')}
-                    >
-                      Ask
-                    </button>
-                  </div>
+                  <>
+                    <div className="chat-model-wrap" ref={modelWrapRef}>
+                      <button
+                        type="button"
+                        className={`chat-model-trigger${modelOpen ? ' open' : ''}`}
+                        disabled={running || !providerReady}
+                        title={
+                          session.selectedModel
+                            ? `当前选择模型：${session.selectedModel}`
+                            : session.model
+                              ? `自动选择（上次实际模型：${session.model}）`
+                              : '切换模型（默认 Auto）'
+                        }
+                        aria-haspopup="listbox"
+                        aria-expanded={modelOpen}
+                        onClick={() => setModelOpen((v) => !v)}
+                      >
+                        <span className="chat-model-trigger-label ellipsis">{selectedModelLabel}</span>
+                        <span className="chat-model-trigger-caret" aria-hidden="true">▾</span>
+                      </button>
+                      {modelOpen && (
+                        <div className="chat-model-popover" role="dialog" aria-label="选择模型">
+                          <div className="chat-model-search-row">
+                            <input
+                              ref={modelSearchRef}
+                              type="text"
+                              className="chat-model-search"
+                              value={modelQuery}
+                              placeholder="搜索模型或输入自定义 ID 回车…"
+                              onChange={(e) => {
+                                setModelQuery(e.target.value)
+                                setModelActiveIdx(0)
+                              }}
+                              onKeyDown={onModelSearchKeyDown}
+                            />
+                            <button
+                              type="button"
+                              className="chat-model-refresh"
+                              title="刷新模型列表"
+                              disabled={modelRefreshing || modelsQuery.isFetching}
+                              onClick={() => void refreshModels()}
+                            >
+                              {modelRefreshing || modelsQuery.isFetching ? '…' : '↻'}
+                            </button>
+                          </div>
+
+                          <div className="chat-model-list" role="listbox">
+                            {pickerItems.map((item, idx) => {
+                              const selected = !item.custom && item.id === selectedModelId
+                              const activeItem = idx === modelActiveIdx
+                              return (
+                                <button
+                                  key={item.key}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  className={`chat-model-item${selected ? ' selected' : ''}${activeItem ? ' active' : ''}`}
+                                  onMouseEnter={() => setModelActiveIdx(idx)}
+                                  onClick={() => void selectModel(item.id)}
+                                >
+                                  <span className="chat-model-item-main">
+                                    <span className="chat-model-item-label ellipsis">{item.label}</span>
+                                    {item.id !== 'auto' && (
+                                      <span className="chat-model-item-id mono ellipsis">{item.id}</span>
+                                    )}
+                                  </span>
+                                  {selected && <span className="chat-model-check">✓</span>}
+                                </button>
+                              )
+                            })}
+                          </div>
+
+                          <div className="chat-model-foot hint">
+                            {modelsQuery.isFetching || modelRefreshing ? (
+                              <span>正在拉取 cursor-agent 模型列表…</span>
+                            ) : modelsQuery.isError ? (
+                              <span>获取列表失败，可直接输入模型 ID 回车使用</span>
+                            ) : filteredModels.length > MAX_VISIBLE_MODELS ? (
+                              <span>显示前 {MAX_VISIBLE_MODELS} / {filteredModels.length} 个模型，继续输入以筛选</span>
+                            ) : (
+                              <span>共 {allModels.length} 个可选模型</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="chat-mode-seg" role="group" aria-label="对话模式">
+                      <button
+                        type="button"
+                        className={`chat-mode-btn${session.mode === 'agent' ? ' active' : ''}`}
+                        disabled={running}
+                        onClick={() => void changeMode('agent')}
+                      >
+                        Agent
+                      </button>
+                      <button
+                        type="button"
+                        className={`chat-mode-btn${session.mode === 'ask' ? ' active' : ''}`}
+                        disabled={running}
+                        onClick={() => void changeMode('ask')}
+                      >
+                        Ask
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -414,7 +630,7 @@ export function ChatTabView({ chatId, projectId, active }: Props) {
                   type="button"
                   className="chat-term-link"
                   title="切换到终端 CLI 继续操作"
-                  onClick={() => void openAgentInTerminal(projectId, session.provider, session.remoteSessionId)}
+                  onClick={() => void openAgentInTerminal(projectId, session.provider, session.remoteSessionId, session.selectedModel)}
                 >
                   &gt;_ 终端
                 </button>

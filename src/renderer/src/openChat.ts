@@ -45,15 +45,18 @@ export async function openAgentChat(
 export async function openAgentInTerminal(
   projectId: string,
   provider: AgentProvider,
-  remoteSessionId?: string | null
+  remoteSessionId?: string | null,
+  model?: string | null
 ): Promise<boolean> {
-  const shellKind = defaultShellKind()
+  const savedShell = defaultShellKind()
+  // cursor-agent 在 Windows 下以 PowerShell 包装 hooks.json，在 Git Bash 中会因 MSYSTEM/SHELL 报错
+  const shellKind = provider === 'cursor' && savedShell === 'bash' ? 'powershell' : savedShell
   let cursorDir: string | undefined
   if (provider === 'cursor') {
     const providers = await unwrap(api.agent.providers()).catch(() => [])
     cursorDir = providers.find((p) => p.id === 'cursor')?.installDir
   }
-  const command = buildAgentTerminalCommand(provider, remoteSessionId, { shellKind, cursorDir })
+  const command = buildAgentTerminalCommand(provider, remoteSessionId, { shellKind, cursorDir, model })
   if (!command) {
     toast.failure('当前适配器不支持终端启动', '请切换到 cursor-agent / Claude / Codex')
     return false

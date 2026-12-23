@@ -133,10 +133,11 @@ function create(id: string, interactive: boolean): Entry {
     const ctrl = e.ctrlKey || e.metaKey
     const key = e.key.toLowerCase()
 
-    // 让全局快捷键（Ctrl+P 命令面板、Ctrl+` 切换终端、F12 DevTools）冒泡到 window，不被终端吞成控制字符
+    // 让全局快捷键（Ctrl+P 命令面板、Ctrl+` 切换终端、Ctrl+Shift+T 聊天、F12 DevTools）冒泡到 window，不被终端吞成控制字符
     if ((ctrl && (key === 'p' || e.key === '`' || e.code === 'Backquote' || e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'F12') {
       return false
     }
+    if (ctrl && e.shiftKey && !e.altKey && key === 't') return false
 
     // Ctrl+F 唤起日志/终端内搜索栏
     if (ctrl && key === 'f') {
@@ -285,6 +286,10 @@ export function searchTerminal(
 export function attachTerminal(id: string, container: HTMLElement, interactive = false): void {
   const entry = getOrCreate(id, interactive)
   if (interactive) applyInteractive(entry, true)
+  // 防止容器复用时上一个终端的 .xterm DOM 残留并遮挡新终端内容
+  for (const child of Array.from(container.children)) {
+    if (child !== entry.term.element) container.removeChild(child)
+  }
   if (!entry.opened) {
     entry.term.open(container)
     entry.opened = true

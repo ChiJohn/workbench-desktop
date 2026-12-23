@@ -216,12 +216,14 @@ const api: WorkbenchApi = {
   },
   agent: {
     providers: () => invoke(Channels.agentProviders),
+    models: (provider, force) => invoke(Channels.agentModels, provider, force),
     open: (projectId, provider, mode) => invoke(Channels.agentOpen, projectId, provider, mode),
     list: () => invoke(Channels.agentList),
     get: (sessionId) => invoke(Channels.agentGet, sessionId),
     send: (sessionId, text) => invoke(Channels.agentSend, sessionId, text),
     cancel: (sessionId) => invoke(Channels.agentCancel, sessionId),
     setMode: (sessionId, mode) => invoke(Channels.agentSetMode, sessionId, mode),
+    setModel: (sessionId, model) => invoke(Channels.agentSetModel, sessionId, model),
     close: (sessionId) => invoke(Channels.agentClose, sessionId)
   },
   on: {

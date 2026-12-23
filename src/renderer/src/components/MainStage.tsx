@@ -41,6 +41,20 @@ const OverviewPane = memo(Overview)
 
 const NARROW_SPLIT_PX = 720
 
+/** 命令面板等入口请求打开「新建任务」弹窗 */
+export const NEW_TASK_OPEN_EVENT = 'wb:new-task-open'
+
+export function requestNewTask(): void {
+  window.dispatchEvent(new Event(NEW_TASK_OPEN_EVENT))
+}
+
+/** 命令面板等入口请求打开聊天 */
+export const CHAT_OPEN_EVENT = 'wb:chat-open'
+
+export function requestChat(): void {
+  window.dispatchEvent(new Event(CHAT_OPEN_EVENT))
+}
+
 function tabBadge(tab: WorkbenchTab): string {
   switch (tab.kind) {
     case 'terminal': return '>_'
@@ -176,6 +190,14 @@ export function MainStage({
 
   // Unified Orca keyboard shortcuts
   useEffect(() => {
+    const openChatInFocusedPane = () => {
+      const ui = useUi.getState()
+      const cur = ui.layouts[ui.activeContextKey] ?? emptyContextLayout(ui.activeContextKey)
+      const targetProjectId = projectIdFromContextKey(ui.activeContextKey)
+      setAddMenuPane(null)
+      if (targetProjectId) void openAgentChat(targetProjectId, 'cursor', cur.focusedPaneId)
+      else ui.setAssistantOpen(true)
+    }
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return
       const ui = useUi.getState()
@@ -221,6 +243,27 @@ export function MainStage({
         return
       }
 
+      if (mod && !event.shiftKey && key === 'n' && !inXterm) {
+        const openDialog = document.querySelector('.modal-mask[aria-label="新建任务"]')
+        if (openDialog) {
+          event.preventDefault()
+          openDialog.querySelector('input')?.focus()
+          return
+        }
+        if (document.querySelector('.modal-mask')) return
+        event.preventDefault()
+        setAddMenuPane(null)
+        setNewTaskOpen(true)
+        return
+      }
+
+      if (mod && event.shiftKey && key === 't') {
+        if (document.querySelector('.modal-mask')) return
+        event.preventDefault()
+        openChatInFocusedPane()
+        return
+      }
+
       if (mod && !event.shiftKey && key === 't' && !inXterm) {
         event.preventDefault()
         void openInteractiveShell(ui.projectId)
@@ -258,8 +301,32 @@ export function MainStage({
         }
       }
     }
+    const onOpenNewTask = () => {
+      const ui = useUi.getState()
+      if (ui.settingsOpen) ui.closeSettings()
+      const openDialog = document.querySelector('.modal-mask[aria-label="新建任务"]')
+      if (openDialog) {
+        openDialog.querySelector('input')?.focus()
+        return
+      }
+      if (document.querySelector('.modal-mask:not(.cmdk-mask)')) return
+      setAddMenuPane(null)
+      setNewTaskOpen(true)
+    }
+    const onOpenChat = () => {
+      const ui = useUi.getState()
+      if (ui.settingsOpen) ui.closeSettings()
+      if (document.querySelector('.modal-mask:not(.cmdk-mask)')) return
+      openChatInFocusedPane()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener(NEW_TASK_OPEN_EVENT, onOpenNewTask)
+    window.addEventListener(CHAT_OPEN_EVENT, onOpenChat)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener(NEW_TASK_OPEN_EVENT, onOpenNewTask)
+      window.removeEventListener(CHAT_OPEN_EVENT, onOpenChat)
+    }
   }, [])
 
   const handleCloseTab = async (tab: WorkbenchTab) => {
@@ -344,19 +411,19 @@ export function MainStage({
       return <BookmarksPane links={prefs?.quickLinks} />
     }
     if (tab.kind === 'file' || tab.kind === 'diff') {
-      return <FileInspectorView kind={tab.kind} projectId={tab.projectId} path={tab.path} commitHash={tab.kind === 'diff' ? tab.commitHash : undefined} />
+      return <FileInspectorView key={tab.id} kind={tab.kind} projectId={tab.projectId} path={tab.path} commitHash={tab.kind === 'diff' ? tab.commitHash : undefined} />
     }
     if (tab.kind === 'changes') {
-      return <AllChangesView projectId={tab.projectId} />
+      return <AllChangesView key={tab.id} projectId={tab.projectId} />
     }
     if (tab.kind === 'terminal') {
-      return <TerminalTabView kind="terminal" id={tab.shellId} active={paneActive && !settingsOpen} />
+      return <TerminalTabView key={tab.id} kind="terminal" id={tab.shellId} active={paneActive && !settingsOpen} />
     }
     if (tab.kind === 'run') {
-      return <TerminalTabView kind="run" id={tab.runId} active={paneActive && !settingsOpen} />
+      return <TerminalTabView key={tab.id} kind="run" id={tab.runId} active={paneActive && !settingsOpen} />
     }
     if (tab.kind === 'chat') {
-      return <ChatTabView chatId={tab.chatId} projectId={tab.projectId} active={paneActive && !settingsOpen} />
+      return <ChatTabView key={tab.id} chatId={tab.chatId} projectId={tab.projectId} active={paneActive && !settingsOpen} />
     }
     if (tab.kind === 'multica') {
       return <MulticaWebPage active={paneActive && !settingsOpen} />
@@ -396,13 +463,13 @@ export function MainStage({
           {wtLabel && wtLabel !== project.id && <span className="muted mono"> / {wtLabel}</span>}
         </div>
         <div className="orca-empty-grid">
+          <button type="button" className="orca-empty-card" title="聊天（Ctrl+Shift+T）" onClick={() => void openAgentChat(project.id, 'cursor', paneId)}>
+            <span>✦</span>
+            <span>聊天</span>
+          </button>
           <button type="button" className="orca-empty-card" onClick={() => void openInteractiveShell(project.id)}>
             <span className="mono">&gt;_</span>
             <span>新建终端</span>
-          </button>
-          <button type="button" className="orca-empty-card" onClick={() => openAllChanges(project.id, paneId)}>
-            <span>⊞</span>
-            <span>All Changes</span>
           </button>
           <button type="button" className="orca-empty-card" onClick={() => openTab({ kind: 'multica', title: 'Multica' }, paneId)}>
             <span>◈</span>
@@ -412,13 +479,13 @@ export function MainStage({
             <span>⚡</span>
             <span>打开 Apifox</span>
           </button>
-          <button type="button" className="orca-empty-card" onClick={() => void openAgentChat(project.id, 'cursor', paneId)}>
-            <span>✦</span>
-            <span>聊天</span>
-          </button>
-          <button type="button" className="orca-empty-card" onClick={() => setNewTaskOpen(true)}>
+          <button type="button" className="orca-empty-card" title="新建任务（Ctrl+N）" onClick={() => setNewTaskOpen(true)}>
             <span>＋</span>
             <span>新建任务</span>
+          </button>
+          <button type="button" className="orca-empty-card" onClick={() => openAllChanges(project.id, paneId)}>
+            <span>⊞</span>
+            <span>All Changes</span>
           </button>
         </div>
         <div className="hint">常用入口、脚本与小程序发版已放在右侧「概览」栏</div>
@@ -515,27 +582,10 @@ export function MainStage({
             </button>
             {addMenuPane === paneId && (
               <div className="orca-add-menu" role="menu">
-                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); void openInteractiveShell(project?.id ?? null) }}>
-                  <span className="mono">&gt;_</span>
-                  <span>新建终端</span>
-                </button>
-                {project && (
-                  <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openAllChanges(project.id, paneId) }}>
-                    <span>⊞</span>
-                    <span>All Changes</span>
-                  </button>
-                )}
-                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openTab({ kind: 'multica', title: 'Multica' }, paneId) }}>
-                  <span>◈</span>
-                  <span>Multica</span>
-                </button>
-                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openTab({ kind: 'apifox', title: 'Apifox 接口' }, paneId) }}>
-                  <span>⚡</span>
-                  <span>Apifox 接口</span>
-                </button>
                 <button
                   type="button"
                   className="orca-menu-item"
+                  title="聊天（Ctrl+Shift+T）"
                   onClick={() => {
                     setAddMenuPane(null)
                     if (project) void openAgentChat(project.id, 'cursor', paneId)
@@ -544,15 +594,37 @@ export function MainStage({
                 >
                   <span>✦</span>
                   <span>聊天</span>
+                  <span className="spacer" />
+                  <kbd className="mono muted" style={{ fontSize: 11 }}>Ctrl+Shift+T</kbd>
                 </button>
-                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); setNewTaskOpen(true) }}>
+                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); void openInteractiveShell(project?.id ?? null) }}>
+                  <span className="mono">&gt;_</span>
+                  <span>新建终端</span>
+                </button>
+                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openTab({ kind: 'multica', title: 'Multica' }, paneId) }}>
+                  <span>◈</span>
+                  <span>Multica</span>
+                </button>
+                <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openTab({ kind: 'apifox', title: 'Apifox 接口' }, paneId) }}>
+                  <span>⚡</span>
+                  <span>Apifox 接口</span>
+                </button>
+                <button type="button" className="orca-menu-item" title="新建任务（Ctrl+N）" onClick={() => { setAddMenuPane(null); setNewTaskOpen(true) }}>
                   <span>＋</span>
                   <span>新建任务</span>
+                  <span className="spacer" />
+                  <kbd className="mono muted" style={{ fontSize: 11 }}>Ctrl+N</kbd>
                 </button>
                 <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openHomePage('tasks') }}>
                   <span>☑</span>
                   <span>任务中心</span>
                 </button>
+                {project && (
+                  <button type="button" className="orca-menu-item" onClick={() => { setAddMenuPane(null); openAllChanges(project.id, paneId) }}>
+                    <span>⊞</span>
+                    <span>All Changes</span>
+                  </button>
+                )}
               </div>
             )}
             {paneId === 'primary' ? (
@@ -645,6 +717,10 @@ export function MainStage({
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') closeNewTask()
+                else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void submitNewTask(true)
+                }
               }}
             >
               <label>
@@ -675,6 +751,7 @@ export function MainStage({
                   type="button"
                   className="btn"
                   disabled={newTaskBusy || !newTaskTitle.trim()}
+                  title="创建并查看（Ctrl+Enter）"
                   onClick={() => void submitNewTask(true)}
                 >
                   创建并查看

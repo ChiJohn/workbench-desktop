@@ -3,12 +3,11 @@ import { api, unwrap } from './api'
 import { useShells } from './stores/shells'
 import { toast } from './stores/toast'
 import { useUi } from './stores/ui'
-import { defaultShellKind } from './terminalPanel'
 import { ensureTerminal, focusTerminal } from './terminals'
 
 export async function openInteractiveShell(
   projectId: string | null,
-  kind: ShellKind = defaultShellKind(),
+  kind: ShellKind = 'powershell',
   size = { cols: 100, rows: 24 }
 ): Promise<boolean> {
   try {

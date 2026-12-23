@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildAgentTerminalCommand, buildCursorChatArgs, parseCursorStreamLine } from './protocol'
+import {
+  buildAgentTerminalCommand,
+  buildCursorChatArgs,
+  parseCursorModelsOutput,
+  parseCursorStreamLine
+} from './protocol'
 
 describe('parseCursorStreamLine', () => {
   it('parses system init metadata', () => {
@@ -91,6 +96,47 @@ describe('buildCursorChatArgs', () => {
     expect(args).toContain('ask')
     expect(args).not.toContain('--resume')
   })
+
+  it('adds --model when explicitly selected and omits it for auto', () => {
+    const withModel = buildCursorChatArgs({
+      scriptPath: 'index.js',
+      cwd: 'D:\\repo',
+      mode: 'agent',
+      model: 'claude-4-sonnet',
+      remoteSessionId: null,
+      prompt: 'hi'
+    })
+    expect(withModel).toContain('--model')
+    expect(withModel).toContain('claude-4-sonnet')
+
+    const withAuto = buildCursorChatArgs({
+      scriptPath: 'index.js',
+      cwd: 'D:\\repo',
+      mode: 'agent',
+      model: 'auto',
+      remoteSessionId: null,
+      prompt: 'hi'
+    })
+    expect(withAuto).not.toContain('--model')
+  })
+})
+
+describe('parseCursorModelsOutput', () => {
+  it('strips ANSI/zero-width chars, skips headers/tips, marks auto default, and dedupes', () => {
+    const output = [
+      '\u001b[1mAvailable models\u001b[0m',
+      'auto - Auto (default)\u200B',
+      '\u001b[32mclaude-4-sonnet\u001b[0m - Claude 4 Sonnet\uFEFF',
+      'claude-4-sonnet - Duplicate Claude',
+      'gpt-5[reasoning=high] - GPT 5 High',
+      'Tip: use --model <id> to override'
+    ].join('\n')
+    expect(parseCursorModelsOutput(output)).toEqual([
+      { id: 'auto', label: 'Auto (default)', isDefault: true },
+      { id: 'claude-4-sonnet', label: 'Claude 4 Sonnet' },
+      { id: 'gpt-5[reasoning=high]', label: 'GPT 5 High' }
+    ])
+  })
 })
 
 describe('buildAgentTerminalCommand', () => {
@@ -101,9 +147,12 @@ describe('buildAgentTerminalCommand', () => {
     expect(
       buildAgentTerminalCommand('cursor', 'ab628-10c', {
         shellKind: 'bash',
-        cursorDir: 'C:\\Users\\me\\AppData\\Local\\cursor-agent\\versions\\2026.12.15-99da7c2'
+        cursorDir: 'C:\\Users\\me\\AppData\\Local\\cursor-agent\\versions\\2026.12.15-99da7c2',
+        model: 'claude-4-sonnet'
       })
-    ).toBe('"C:/Users/me/AppData/Local/cursor-agent/versions/2026.12.15-99da7c2/node.exe" "C:/Users/me/AppData/Local/cursor-agent/versions/2026.12.15-99da7c2/index.js" --resume ab628-10c')
+    ).toBe('"C:/Users/me/AppData/Local/cursor-agent/versions/2026.12.15-99da7c2/node.exe" "C:/Users/me/AppData/Local/cursor-agent/versions/2026.12.15-99da7c2/index.js" --model claude-4-sonnet --resume ab628-10c')
+    expect(buildAgentTerminalCommand('cursor', null, { model: 'auto' })).toBe('cursor-agent')
+    expect(buildAgentTerminalCommand('cursor', null, { model: 'bad;rm' })).toBe('cursor-agent')
     expect(
       buildAgentTerminalCommand('cursor', null, {
         shellKind: 'powershell',

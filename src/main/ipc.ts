@@ -1156,6 +1156,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   shells.on('output', (event) => send(Events.shellOutput, event))
   shells.on('exit', (event) => send(Events.shellExit, event))
   handle(Channels.agentProviders, () => agentChats.providers())
+  handle(Channels.agentModels, (provider?: 'cursor' | 'acp' | 'claude' | 'codex', force?: boolean) =>
+    agentChats.listModels(provider, Boolean(force))
+  )
   handle(Channels.agentOpen, (projectId: string, provider?: 'cursor' | 'acp' | 'claude' | 'codex', mode?: 'ask' | 'agent') =>
     agentChats.open(projectId, provider, mode)
   )
@@ -1167,6 +1170,7 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     return null
   })
   handle(Channels.agentSetMode, (sessionId: string, mode: 'ask' | 'agent') => agentChats.setMode(sessionId, mode))
+  handle(Channels.agentSetModel, (sessionId: string, model: string | null) => agentChats.setModel(sessionId, model))
   handle(Channels.agentClose, async (sessionId: string) => {
     await agentChats.close(sessionId)
     return null

@@ -1,4 +1,4 @@
-import type { AgentChatMode, AgentProvider, AgentToolCall } from '../../shared/types'
+import type { AgentChatMode, AgentModelOption, AgentProvider, AgentToolCall } from '../../shared/types'
 
 /**
  * 标准 ACP (Agent Client Protocol) stdio 传输配置预留。
@@ -15,6 +15,7 @@ export interface AgentTurnContext {
   messageId: string
   cwd: string
   mode: AgentChatMode
+  selectedModel?: string | null
   remoteSessionId: string | null
   prompt: string
   emit(event: ParsedAgentDelta): void
@@ -40,6 +41,7 @@ export function buildCursorChatArgs(input: {
   scriptPath: string
   cwd: string
   mode: AgentChatMode
+  model?: string | null
   remoteSessionId: string | null
   prompt: string
 }): string[] {
@@ -54,6 +56,8 @@ export function buildCursorChatArgs(input: {
     input.cwd
   ]
   if (input.mode === 'ask') args.push('--mode', 'ask')
+  const model = input.model?.trim()
+  if (model && model !== 'auto') args.push('--model', model)
   if (input.remoteSessionId) args.push('--resume', input.remoteSessionId)
   args.push(input.prompt)
   return args
@@ -63,24 +67,46 @@ export function buildCursorChatArgs(input: {
 export function buildAgentTerminalCommand(
   provider: AgentProvider,
   remoteSessionId?: string | null,
-  opts?: { shellKind?: 'powershell' | 'bash' | 'cmd'; cursorDir?: string | null }
+  opts?: { shellKind?: 'powershell' | 'bash' | 'cmd'; cursorDir?: string | null; model?: string | null }
 ): string | null {
   const shell = opts?.shellKind ?? 'powershell'
   if (provider === 'cursor') {
     const safeId = remoteSessionId && /^[0-9a-zA-Z_-]+$/.test(remoteSessionId) ? remoteSessionId : null
+    const safeModel = opts?.model && opts.model !== 'auto' && /^[0-9a-zA-Z._:\-\[\],=]+$/.test(opts.model) ? opts.model : null
+    const modelArg = safeModel ? ` --model ${safeModel}` : ''
     const resume = safeId ? ` --resume ${safeId}` : ''
+    const suffix = `${modelArg}${resume}`
     if (opts?.cursorDir) {
       const dir = opts.cursorDir.replace(/[\\/]+$/, '')
-      if (shell === 'powershell') return `& '${dir.replace(/\//g, '\\').replace(/'/g, "''")}\\node.exe' '${dir.replace(/\//g, '\\').replace(/'/g, "''")}\\index.js'${resume}`
-      if (shell === 'cmd') return `"${dir.replace(/\//g, '\\')}\\node.exe" "${dir.replace(/\//g, '\\')}\\index.js"${resume}`
+      if (shell === 'powershell') return `& '${dir.replace(/\//g, '\\').replace(/'/g, "''")}\\node.exe' '${dir.replace(/\//g, '\\').replace(/'/g, "''")}\\index.js'${suffix}`
+      if (shell === 'cmd') return `"${dir.replace(/\//g, '\\')}\\node.exe" "${dir.replace(/\//g, '\\')}\\index.js"${suffix}`
       const posix = dir.replace(/\\/g, '/')
-      return `"${posix}/node.exe" "${posix}/index.js"${resume}`
+      return `"${posix}/node.exe" "${posix}/index.js"${suffix}`
     }
-    return shell === 'bash' ? `cursor-agent.cmd${resume}` : `cursor-agent${resume}`
+    return shell === 'bash' ? `cursor-agent.cmd${suffix}` : `cursor-agent${suffix}`
   }
   if (provider === 'claude') return 'claude'
   if (provider === 'codex') return 'codex'
   return null
+}
+
+/** 解析 `cursor-agent --list-models` 输出（清理 ANSI 转义与零宽字符） */
+export function parseCursorModelsOutput(output: string): AgentModelOption[] {
+  const seen = new Set<string>()
+  const models: AgentModelOption[] = []
+  const cleaned = output.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '')
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || /^Available models\b/i.test(line) || /^Tip:/i.test(line)) continue
+    const match = /^([a-zA-Z0-9._:\-\[\],=]+)\s+-\s+(.+)$/.exec(line)
+    if (!match) continue
+    const id = match[1].trim()
+    const label = match[2].trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    models.push({ id, label, ...(id === 'auto' ? { isDefault: true } : {}) })
+  }
+  return models
 }
 
 function extractText(content: unknown): string {

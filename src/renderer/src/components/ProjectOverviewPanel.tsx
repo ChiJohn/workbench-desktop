@@ -14,6 +14,7 @@ import { CnbCard } from './CnbCard'
 import { IconSettings, IconTerminal } from './Icons'
 import { ReleaseCard } from './ReleaseCard'
 import { RepoAgentCard } from './RepoAgentCard'
+import { RepoTapdCard } from './RepoTapdCard'
 import { ScriptList } from './ScriptList'
 
 const OPENER_SHORT: Record<OpenerKind, string> = {
@@ -141,6 +142,7 @@ export function ProjectOverviewPanel({ project, repoStatus, prefs }: Props) {
             </CollapsibleCard>
           )}
 
+          <RepoTapdCard project={project} prefs={prefs} />
           <RepoAgentCard project={project} />
           <CnbCard projectId={project.id} branch={repoStatus?.ok ? repoStatus.data.branch : null} />
         </>

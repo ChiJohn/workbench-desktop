@@ -1,9 +1,24 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import type { AgentModelOption } from '../../shared/types'
 import { findCursorAgent, type WriterFs } from '../report/writer'
 import { killTree } from '../runner/killTree'
-import { buildCursorChatArgs, parseCursorStreamLine, type AgentAdapter, type AgentTurnContext } from './protocol'
+import { buildCursorChatArgs, parseCursorModelsOutput, parseCursorStreamLine, type AgentAdapter, type AgentTurnContext } from './protocol'
+
+const MODELS_CACHE_MS = 10 * 60_000
+const MODELS_TIMEOUT_MS = 30_000
+
+/** Windows 下若父进程继承自 Git Bash，cursor-agent 会用 bash 执行 PowerShell hook 导致语法报错 */
+function cursorChildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  if (process.platform === 'win32') {
+    delete env.SHELL
+    delete env.MSYSTEM
+    delete env.EXEPATH
+  }
+  return env
+}
 
 const nodeFs: WriterFs = {
   exists: (p) => existsSync(p),
@@ -20,6 +35,8 @@ export class CursorStreamAdapter implements AgentAdapter {
   readonly id = 'cursor' as const
   readonly label = 'cursor-agent'
   private readonly running = new Map<string, { child: ChildProcessWithoutNullStreams; cancelled: boolean }>()
+  private modelsCache: { at: number; items: AgentModelOption[] } | null = null
+  private modelsInflight: Promise<AgentModelOption[]> | null = null
 
   constructor(private readonly getCustomPath: () => string | undefined = () => undefined) {}
 
@@ -29,6 +46,68 @@ export class CursorStreamAdapter implements AgentAdapter {
 
   isAvailable(): boolean {
     return Boolean(this.resolveDir())
+  }
+
+  async listModels(force = false): Promise<AgentModelOption[]> {
+    if (!force && this.modelsCache && Date.now() - this.modelsCache.at < MODELS_CACHE_MS) {
+      return this.modelsCache.items
+    }
+    if (this.modelsInflight) return this.modelsInflight
+    const dir = this.resolveDir()
+    if (!dir) throw new Error('找不到 cursor-agent，请在「设置 → 汇报」确认安装目录')
+
+    const promise = new Promise<AgentModelOption[]>((resolve, reject) => {
+      let stdout = ''
+      let stderr = ''
+      let settled = false
+      const child = spawn(join(dir, 'node.exe'), [join(dir, 'index.js'), '--list-models'], {
+        cwd: dir,
+        env: cursorChildEnv(),
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe']
+      })
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        if (child.pid) void killTree(child.pid).catch(() => undefined)
+        reject(new Error('获取模型列表超时'))
+      }, MODELS_TIMEOUT_MS)
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        stdout += chunk
+      })
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk: string) => {
+        stderr += chunk
+      })
+      child.once('error', (error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        reject(new Error(`获取模型列表失败：${error.message}`))
+      })
+      child.once('close', (code) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (code !== 0 && !stdout.trim()) {
+          reject(new Error(stderr.trim() || `获取模型列表失败（退出码 ${code}）`))
+          return
+        }
+        const items = parseCursorModelsOutput(stdout)
+        if (!items.length) {
+          reject(new Error('未解析到可用模型，请确认 cursor-agent 已登录'))
+          return
+        }
+        this.modelsCache = { at: Date.now(), items }
+        resolve(items)
+      })
+    }).finally(() => {
+      this.modelsInflight = null
+    })
+
+    this.modelsInflight = promise
+    return promise
   }
 
   async runTurn(ctx: AgentTurnContext): Promise<void> {
@@ -45,6 +124,7 @@ export class CursorStreamAdapter implements AgentAdapter {
       scriptPath: join(dir, 'index.js'),
       cwd: ctx.cwd,
       mode: ctx.mode,
+      model: ctx.selectedModel,
       remoteSessionId: ctx.remoteSessionId,
       prompt: ctx.prompt
     })
@@ -54,6 +134,7 @@ export class CursorStreamAdapter implements AgentAdapter {
       try {
         child = spawn(join(dir, 'node.exe'), args, {
           cwd: ctx.cwd,
+          env: cursorChildEnv(),
           windowsHide: true,
           stdio: ['pipe', 'pipe', 'pipe']
         })

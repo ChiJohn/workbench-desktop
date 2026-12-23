@@ -219,6 +219,8 @@ export interface ContextLayout {
 |---|---|
 | `Ctrl+P` | 命令面板（项目/工作树/已打开 Tab/运行中会话/任务/设置项） |
 | `Ctrl+T` | 在当前聚焦分屏组新建终端 Tab |
+| `Ctrl+Shift+T` | 在当前聚焦分屏组新建聊天 Tab；不在项目上下文时打开 AI 助手 |
+| `Ctrl+N` | 打开「新建任务」弹窗（焦点不在 `.xterm` 内时生效）；弹窗内 `Ctrl+Enter` 创建并查看 |
 | `Ctrl+W` | 关闭当前聚焦 Tab（焦点不在 `.xterm` 内时生效） |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | 在当前分屏组内切换上一个/下一个 Tab |
 | `Ctrl+Shift+D` | 切换当前上下文的左右分屏（开/关） |

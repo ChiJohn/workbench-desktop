@@ -16,6 +16,7 @@ import {
   IconBookmarks,
   IconBranch,
   IconKnowledge,
+  IconMultica,
   IconOverview,
   IconPlus,
   IconReports,
@@ -88,6 +89,7 @@ export function ProjectList({ projects, status, prefs, taskCount }: Props) {
   const layouts = useUi((s) => s.layouts)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const openHomePage = useUi((s) => s.openHomePage)
+  const openTab = useUi((s) => s.openTab)
   const toggleSettings = useUi((s) => s.toggleSettings)
   const sessions = useRuns((s) => s.sessions)
   const shells = useShells((s) => s.sessions)
@@ -184,6 +186,7 @@ export function ProjectList({ projects, status, prefs, taskCount }: Props) {
       : null
   const isOverviewActive = !settingsOpen && activeContextKey === 'home' && homeActiveTab?.kind === 'page' && homeActiveTab.page === 'home'
   const isTasksActive = !settingsOpen && activeContextKey === 'home' && homeActiveTab?.kind === 'page' && homeActiveTab.page === 'tasks'
+  const isMulticaActive = !settingsOpen && activeContextKey === 'home' && homeActiveTab?.kind === 'multica'
 
   if (collapsed) return <aside ref={asideRef} className="sidebar collapsed" hidden />
 
@@ -216,6 +219,14 @@ export function ProjectList({ projects, status, prefs, taskCount }: Props) {
           {taskCount !== undefined && taskCount > 0 && (
             <span className="orca-nav-badge tnum">{taskCount > 99 ? '99+' : taskCount}</span>
           )}
+        </button>
+        <button
+          type="button"
+          className={`orca-nav-row${isMulticaActive ? ' active' : ''}`}
+          onClick={() => openTab({ kind: 'multica', title: 'Multica' }, undefined, 'home')}
+        >
+          <IconMultica size={15} />
+          <span>Multica</span>
         </button>
       </nav>
 

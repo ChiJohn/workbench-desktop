@@ -9,6 +9,7 @@ import type {
   AgentChatMessage,
   AgentChatMode,
   AgentChatSession,
+  AgentModelOption,
   AgentProvider,
   AgentProviderInfo
 } from '../shared/types'
@@ -85,6 +86,7 @@ export class AgentChatHost extends EventEmitter {
       cwd,
       provider,
       mode,
+      selectedModel: null,
       model: null,
       remoteSessionId: null,
       status: 'idle',
@@ -114,6 +116,21 @@ export class AgentChatHost extends EventEmitter {
     const snapshot = structuredClone(session)
     this.emitEvent({ type: 'session', session: snapshot })
     return snapshot
+  }
+
+  setModel(sessionId: string, model: string | null): AgentChatSession {
+    const session = this.requireSession(sessionId)
+    if (session.status === 'running') throw new AppError('AGENT_BUSY', '生成中不能切换模型')
+    const cleaned = model?.trim() || null
+    session.selectedModel = cleaned === 'auto' ? null : cleaned
+    const snapshot = structuredClone(session)
+    this.emitEvent({ type: 'session', session: snapshot })
+    return snapshot
+  }
+
+  async listModels(provider: AgentProvider = 'cursor', force = false): Promise<AgentModelOption[]> {
+    if (provider === 'cursor') return this.cursor.listModels(force)
+    return []
   }
 
   async send(sessionId: string, rawText: string): Promise<AgentChatSession> {
@@ -147,6 +164,7 @@ export class AgentChatHost extends EventEmitter {
         messageId: assistantMsg.id,
         cwd: session.cwd,
         mode: session.mode,
+        selectedModel: session.selectedModel,
         remoteSessionId: session.remoteSessionId,
         prompt: text,
         emit: (delta) => {

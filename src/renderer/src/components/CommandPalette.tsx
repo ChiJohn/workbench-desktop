@@ -22,6 +22,7 @@ import { useShells } from '../stores/shells'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { ensureTerminal } from '../terminals'
+import { requestChat, requestNewTask } from './MainStage'
 import { KIND_LABELS } from './TasksPage'
 import { useCommandWindow } from './useCommandWindow'
 
@@ -168,7 +169,9 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
     }
 
     // 3. 页面与动作
-    const navs: { id: string; title: string; kw: string; act: () => void }[] = [
+    const navs: { id: string; title: string; kw: string; hint?: string; act: () => void }[] = [
+      { id: 'act:new-task', title: '动作：新建任务', kw: 'new task 新建 任务 创建', hint: 'Ctrl+N', act: () => requestNewTask() },
+      { id: 'act:new-chat', title: '动作：新建聊天', kw: 'chat agent 聊天 对话 ai', hint: 'Ctrl+Shift+T', act: () => requestChat() },
       { id: 'nav:overview', title: '前往：总览', kw: 'overview 总览 首页', act: () => showOverview() },
       { id: 'nav:tasks', title: '前往：任务中心（TAPD）', kw: 'tasks tapd 任务 需求 缺陷', act: () => openWorkspace('tasks') },
       { id: 'nav:multica', title: '前往：Multica', kw: 'multica 面板 网页 docker localhost 云端 智能体 审核', act: () => openWorkspace('multica') },
@@ -212,6 +215,7 @@ export function CommandPalette({ projects, prefs, tapdItems }: Props) {
         id: n.id,
         group: '导航与动作',
         title: n.title,
+        hint: n.hint,
         keywords: `${n.title} ${n.kw}`.toLowerCase(),
         run: () => void n.act()
       })

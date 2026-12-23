@@ -3,6 +3,7 @@ import type {
   AgentChatEvent,
   AgentChatMode,
   AgentChatSession,
+  AgentModelOption,
   AgentProvider,
   AgentProviderInfo,
   BranchList,
@@ -247,12 +248,14 @@ export const Channels = {
   localTaskRestore: 'localTask.restore',
   localTaskDispatch: 'localTask.dispatch',
   agentProviders: 'agent.providers',
+  agentModels: 'agent.models',
   agentOpen: 'agent.open',
   agentList: 'agent.list',
   agentGet: 'agent.get',
   agentSend: 'agent.send',
   agentCancel: 'agent.cancel',
   agentSetMode: 'agent.setMode',
+  agentSetModel: 'agent.setModel',
   agentClose: 'agent.close'
 } as const
 
@@ -538,12 +541,14 @@ export interface WorkbenchApi {
   }
   agent: {
     providers(): Promise<Result<AgentProviderInfo[]>>
+    models(provider?: AgentProvider, force?: boolean): Promise<Result<AgentModelOption[]>>
     open(projectId: string, provider?: AgentProvider, mode?: AgentChatMode): Promise<Result<AgentChatSession>>
     list(): Promise<Result<AgentChatSession[]>>
     get(sessionId: string): Promise<Result<AgentChatSession | null>>
     send(sessionId: string, text: string): Promise<Result<AgentChatSession>>
     cancel(sessionId: string): Promise<Result<null>>
     setMode(sessionId: string, mode: AgentChatMode): Promise<Result<AgentChatSession>>
+    setModel(sessionId: string, model: string | null): Promise<Result<AgentChatSession>>
     close(sessionId: string): Promise<Result<null>>
   }
   on: {

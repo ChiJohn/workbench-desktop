@@ -1068,12 +1068,21 @@ export interface AgentChatMessage {
   streaming?: boolean
 }
 
+export interface AgentModelOption {
+  id: string
+  label: string
+  isDefault?: boolean
+}
+
 export interface AgentChatSession {
   id: string
   projectId: string
   cwd: string
   provider: AgentProvider
   mode: AgentChatMode
+  /** 用户在聊天面板显式选择的模型 ID（null 表示 Auto / 默认） */
+  selectedModel: string | null
+  /** 实际运行时由 CLI 上报的模型名 */
   model: string | null
   remoteSessionId: string | null
   status: 'idle' | 'running' | 'error'

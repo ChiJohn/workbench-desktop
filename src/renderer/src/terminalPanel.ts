@@ -35,10 +35,6 @@ export const SHELL_CHOICES: ReadonlyArray<{ kind: ShellKind; label: string }> = 
 const SHELL_KIND_KEY = 'wb.shellKind'
 
 export function defaultShellKind(): ShellKind {
-  try {
-    const saved = localStorage.getItem(SHELL_KIND_KEY)
-    if (saved === 'bash' || saved === 'cmd') return saved
-  } catch { /* use PowerShell */ }
   return 'powershell'
 }
 
