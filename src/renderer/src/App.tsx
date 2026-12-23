@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { LogPanel } from './components/LogPanel'
+import { useEffect, useRef } from 'react'
 import { MainStage } from './components/MainStage'
-import { ActivityBar } from './components/ActivityBar'
 import { ProjectList } from './components/ProjectList'
 import { ProjectDialog } from './components/ProjectDialog'
 import { StickyNote } from './components/StickyNote'
@@ -21,11 +19,7 @@ import { useRecordRecentWork } from './recentWork'
 export function App() {
   useGlobalEvents()
   useMulticaProjectLink()
-  const logOpen = useUi((s) => s.logOpen)
-  const [terminalDetached, setTerminalDetached] = useState(false)
-  const logDock = useUi((s) => s.logDock)
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
-  const workspaceFullscreen = useUi((s) => s.workspaceFullscreen && Boolean(s.workspace) && !s.settingsOpen)
   const registry = useRegistry()
   const prefs = usePrefs()
   const tapdStatus = useTapdStatus()
@@ -37,6 +31,7 @@ export function App() {
   useRecordRecentWork(projects, board.data?.items)
   const status = useStatusAll(projects.length > 0)
   const openedSetup = useRef(false)
+
   useEffect(() => {
     if (openedSetup.current) return
     if (!(registry.error instanceof ApiError) || registry.error.code !== 'MAP_NOT_FOUND') return
@@ -45,11 +40,11 @@ export function App() {
   }, [registry.error])
 
   return (
-    <div className={`app dock-${logDock}${logOpen && !terminalDetached ? ' log-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}${workspaceFullscreen ? ' workspace-fullscreen' : ''}`}>
+    <div className={`app app-orca${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <Toolbar projects={projects} />
-      <ActivityBar taskCount={board.data?.items.length} />
-      <ProjectList projects={projects} status={status.data} prefs={prefs.data} />
+      <ProjectList projects={projects} status={status.data} prefs={prefs.data} taskCount={board.data?.items.length} />
       <MainStage
+        coveredByTerminal={false}
         projects={projects}
         registry={registry.data}
         registryLoading={registry.isLoading}
@@ -64,7 +59,6 @@ export function App() {
         builds={cnbStatus.data?.hasToken ? cnbSummary.data : undefined}
         statusLoading={status.isFetching}
       />
-      <LogPanel projects={projects} onDetached={setTerminalDetached} />
       <DepositDialog projects={projects} />
       <ProjectDialog projects={projects} codeRoot={prefs.data?.codeRoot} />
       <CommandPalette projects={projects} prefs={prefs.data} tapdItems={board.data?.items} />

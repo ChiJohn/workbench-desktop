@@ -44,7 +44,7 @@ export function LocalTasks() {
     void unwrap(api.localTask.list())
       .then(setItems)
       .catch((error) => toast.error(error, '读取自建任务失败'))
-  }, [])
+  }, [target])
 
   useEffect(() => {
     if (targetExists) targetRow.current?.scrollIntoView({ block: 'nearest' })

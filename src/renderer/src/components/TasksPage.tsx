@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { returnsOwnerToCreator } from '../../../core/tapd/closing'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdStatus } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { clockTime, statusTone } from '../format'
@@ -135,6 +136,9 @@ function BatchStatusDialog({ keys, onClose, onDone }: { keys: string[]; onClose(
         </div>
         {choice && choice.targets.length < keys.length && (
           <p className="hint">有 {keys.length - choice.targets.length} 张不能改成「{choice.label}」，确认后会跳过。</p>
+        )}
+        {choice && choice.targets.some((t) => returnsOwnerToCreator(t.to, choice.label)) && (
+          <p className="hint">处理人会改为各单的创建人。</p>
         )}
         <label>
           备注

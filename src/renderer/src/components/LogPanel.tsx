@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Project, RunSession, ShellKind, ShellOpenOptions, ShellSession } from '../../../shared/types'
 import { api, unwrap } from '../api'
+import { dirsMatch } from '../../../shared/aiTerminal'
 import { stripAnsi } from '../format'
 import { stopScript, usePrefs, useWorktrees } from '../queries'
 import { pickWorktree } from '../../../core/git/worktrees'
@@ -12,7 +13,7 @@ import { useUi, type LogDock } from '../stores/ui'
 import { AiTerminalMenu } from './AiTerminalMenu'
 import { focusDetachedTerminal, useTerminalWindow } from './useTerminalWindow'
 import { openInteractiveShell } from '../openShell'
-import { adjacentTerminalTab, defaultShellKind, rememberShellKind, SHELL_CHOICES, terminalShortcut, type TerminalTab } from '../terminalPanel'
+import { adjacentTerminalTab, defaultShellKind, rememberShellKind, selectWorktreeTab, SHELL_CHOICES, terminalShortcut, terminalWorktreeKey, type TerminalTab } from '../terminalPanel'
 import {
   attachTerminal,
   bindTerminalInput,
@@ -32,6 +33,7 @@ const DEFAULT_LOG_HEIGHT = 280
 const DEFAULT_LOG_WIDTH = 460
 
 const DOCK_OPTIONS: { value: LogDock; icon: string; label: string }[] = [
+  { value: 'workspace', icon: '▣', label: '终端主区（保留项目列表）' },
   { value: 'bottom', icon: '⬓', label: '停靠在底部' },
   { value: 'left', icon: '◧', label: '停靠在左侧分栏' },
   { value: 'right', icon: '◨', label: '停靠在右侧分栏' },
@@ -121,9 +123,12 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
   const ownerWindow = terminalWindow.child ?? window
   const { sessions, order, active, stoppedByUser, urls, setActive, remove } = useRuns()
   const shells = useShells()
-  const open = useUi((s) => s.logOpen)
+  const logOpen = useUi((s) => s.logOpen)
   const setOpen = useUi((s) => s.setLogOpen)
   const logDock = useUi((s) => s.logDock)
+  const settingsOpen = useUi((s) => s.settingsOpen)
+  const inMain = logDock === 'workspace' && !detached
+  const open = logOpen && !(inMain && settingsOpen)
   const setLogDock = useUi((s) => s.setLogDock)
   const logTab = useUi((s) => s.logTab)
   const setLogTab = useUi((s) => s.setLogTab)
@@ -156,6 +161,15 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
   })
   const [shellKind, setShellKind] = useState(defaultShellKind)
   const [destination, setDestination] = useState<'project' | 'home'>('project')
+  const [scope, setScope] = useState<'all' | 'current'>(() => {
+    try {
+      return localStorage.getItem('wb.logScope') === 'current' ? 'current' : 'all'
+    } catch {
+      return 'all'
+    }
+  })
+  const [mainAllKey, setMainAllKey] = useState<string | null>(null)
+  const [lastShellByWorktree, setLastShellByWorktree] = useState<Record<string, string>>({})
   const [creatingShell, setCreatingShell] = useState(false)
   const openingShell = useRef(false)
   const launchOptions = useRef<HTMLDetailsElement>(null)
@@ -166,7 +180,7 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
 
   const nameOf = (id: string) => projects.find((p) => p.id === id)?.name ?? id
 
-  const selected = (() => {
+  const globalSelection = (() => {
     if (logTab?.kind === 'run' && sessions[logTab.id]) return logTab
     if (logTab?.kind === 'shell' && shells.sessions[logTab.id]) return logTab
     if (active && sessions[active]) return { kind: 'run' as const, id: active }
@@ -174,18 +188,105 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
     if (lastShell) return { kind: 'shell' as const, id: lastShell }
     return null
   })()
-  const currentRun = selected?.kind === 'run' ? sessions[selected.id] : undefined
-  const currentShell = selected?.kind === 'shell' ? shells.sessions[selected.id] : undefined
   const hasTabs = order.length > 0 || shells.order.length > 0
   const targetProjectId = destination === 'home' ? null : focused?.id ?? null
   const projectDirectory = focused && (prefs.isPending || (prefs.data?.repos[focused.id]?.worktreePath && worktrees.isPending))
     ? '正在解析项目目录…'
     : aiCwd
   const targetDirectory = targetProjectId ? projectDirectory : '用户目录'
+  const scopeDir = aiCwd ?? focused?.repoPath ?? null
+  const worktreeKey = scopeDir ? terminalWorktreeKey(scopeDir) : ''
+  const mainScopeKey = JSON.stringify([projectId, worktreeKey])
+  const effectiveScope = inMain ? (mainAllKey === mainScopeKey ? 'all' : 'current') : scope
+  const scoped = effectiveScope === 'current' && Boolean(focused)
+  const currentShellOrder = shells.order.filter((id) => {
+    const shell = shells.sessions[id]
+    return Boolean(shell && scopeDir && projectDirectory === scopeDir && dirsMatch(shell.cwd, scopeDir))
+  })
+  const visibleShellOrder = scoped
+    ? currentShellOrder
+    : shells.order
+  const visibleRunOrder = scoped
+    ? order.filter((runId) => sessions[runId]?.projectId === focused?.id)
+    : order
+  const totalCount = shells.order.length + order.length
+  const currentCount = focused
+    ? currentShellOrder.length + order.filter((runId) => sessions[runId]?.projectId === focused.id).length
+    : 0
+  const hasVisibleTabs = visibleShellOrder.length > 0 || visibleRunOrder.length > 0
   const tabOrder: TerminalTab[] = [
-    ...shells.order.map((id): TerminalTab => ({ kind: 'shell', id })),
-    ...order.map((id): TerminalTab => ({ kind: 'run', id }))
+    ...visibleShellOrder.map((id): TerminalTab => ({ kind: 'shell', id })),
+    ...visibleRunOrder.map((id): TerminalTab => ({ kind: 'run', id }))
   ]
+  const latestRunningShell = [...visibleShellOrder].reverse().find((id) => shells.sessions[id]?.status === 'running')
+  const selected = inMain && scoped
+    ? selectWorktreeTab(tabOrder, logTab, lastShellByWorktree[worktreeKey], latestRunningShell)
+    : globalSelection
+  const currentRun = selected?.kind === 'run' ? sessions[selected.id] : undefined
+  const currentShell = selected?.kind === 'shell' ? shells.sessions[selected.id] : undefined
+  const requestedShell = logTab?.kind === 'shell' ? shells.sessions[logTab.id] : undefined
+
+  const runningTarget = currentShell?.status === 'running' ? currentShell.id : latestRunningShell ?? null
+  useEffect(() => {
+    useUi.getState().setMainTerminalTarget(inMain ? { projectId, shellId: runningTarget } : null)
+  }, [inMain, projectId, runningTarget])
+
+  useEffect(() => {
+    if (!requestedShell) return
+    const key = terminalWorktreeKey(requestedShell.cwd)
+    const id = requestedShell.id
+    setLastShellByWorktree((prior) => prior[key] === id ? prior : { ...prior, [key]: id })
+  }, [requestedShell])
+
+  // An explicit selection (TAPD dispatch, project list, etc.) must still reveal
+  // an out-of-scope tab. A worktree change alone must never reveal another cwd.
+  const lastRequest = useRef({ key: mainScopeKey, tab: logTab })
+  useEffect(() => {
+    const prior = lastRequest.current
+    lastRequest.current = { key: mainScopeKey, tab: logTab }
+    if (prior.key !== mainScopeKey) {
+      setMainAllKey(null)
+      return
+    }
+    if (!inMain || !focused || !logTab || prior.tab === logTab) return
+    const outsideScope = logTab.kind === 'shell'
+      ? requestedShell && scopeDir && !dirsMatch(requestedShell.cwd, scopeDir)
+      : sessions[logTab.id] && sessions[logTab.id].projectId !== focused.id
+    if (outsideScope) setMainAllKey(mainScopeKey)
+  }, [inMain, focused, scopeDir, mainScopeKey, logTab, requestedShell, sessions])
+
+  const changeScope = (next: 'all' | 'current') => {
+    if (inMain) {
+      setMainAllKey(next === 'all' ? mainScopeKey : null)
+      return
+    }
+    setScope(next)
+    try {
+      localStorage.setItem('wb.logScope', next)
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  // 切换项目或工作树时，若终端面板已展开，自动聚焦该工作树下运行中的终端（不强行展开收起的面板）
+  const prevFollowKey = useRef<string>('')
+  useEffect(() => {
+    const key = `${projectId ?? ''}|${scopeDir ?? ''}`
+    if (key === prevFollowKey.current) return
+    prevFollowKey.current = key
+    if (inMain || !open || !focused || !scopeDir) return
+    const currentS = logTab?.kind === 'shell' ? shells.sessions[logTab.id] : undefined
+    if (currentS && dirsMatch(currentS.cwd, scopeDir)) return
+    const matchRunning = [...shells.order]
+      .reverse()
+      .find((id) => {
+        const s = shells.sessions[id]
+        return s && s.status === 'running' && dirsMatch(s.cwd, scopeDir)
+      })
+    if (matchRunning) {
+      setLogTab({ kind: 'shell', id: matchRunning })
+    }
+  }, [projectId, scopeDir, inMain, open, focused, logTab, shells.order, shells.sessions, setLogTab])
 
   const activateTab = (tab: TerminalTab, focus = false) => {
     if (tab.kind === 'run') setActive(tab.id)
@@ -226,7 +327,8 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
         return
       }
       const ui = useUi.getState()
-      const action = terminalShortcut(ui.logOpen, ui.logTab, ui.lastShellId, useShells.getState().order)
+      const action = terminalShortcut(open, inMain ? selected : ui.logTab, ui.lastShellId,
+        inMain ? visibleShellOrder : useShells.getState().order)
       if (action.kind === 'show') activateTab({ kind: 'shell', id: action.id }, true)
       else if (action.kind === 'hide') setOpen(false)
       else void openShell()
@@ -292,7 +394,7 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
     disposeTerminal(id)
     shells.remove(id)
     if (useUi.getState().logTab?.id === id || (selected?.id === id && !useUi.getState().logTab)) {
-      setLogTab(next ? { kind: 'shell', id: next } : null)
+      setLogTab(next && !(inMain && scoped) ? { kind: 'shell', id: next } : null)
     }
   }
 
@@ -403,7 +505,7 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
   const panelStyle =
     open && isSideDock && !detached ? { width: `${width}px` } : undefined
   const bodyStyle =
-    open && hasTabs
+    open && (inMain ? hasVisibleTabs : hasTabs)
       ? logDock === 'bottom' && !detached
         ? { display: 'block', height: `${height}px` }
         : { display: 'block' }
@@ -414,7 +516,7 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
     <div ref={terminalWindow.slot} className="terminal-panel-host" />
     {createPortal(
     <section className={`log-panel ${detached ? 'detached' : `dock-${logDock}`}${open ? ' open' : ''}`} style={panelStyle}>
-      {!detached && open && hasTabs && logDock !== 'maximized' && (
+      {!detached && open && hasTabs && logDock !== 'maximized' && !inMain && (
         <div
           className={`log-resizer resizer-${logDock}`}
           title={isSideDock ? '左右拖动调整终端宽度' : '上下拖动调整终端高度'}
@@ -422,10 +524,38 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
         />
       )}
       <div className="log-header">
-        {!detached && <button className="icon-btn" title={open ? '收起' : '展开'} onClick={() => setOpen(!open)}>
-          {open ? '▾' : '▸'}
+        {!detached && <button className="icon-btn" title={inMain && open ? '返回上一个页面' : open ? '收起' : '展开'} onClick={() => setOpen(!open)}>
+          {inMain && open ? '←' : open ? '▾' : '▸'}
         </button>}
         <span className="log-title">终端与日志</span>
+        {inMain && focused && (
+          <span className="log-worktree-context ellipsis" title={projectDirectory ?? focused.repoPath}>
+            {focused.name} · {worktrees.data?.find((tree) => scopeDir && dirsMatch(tree.path, scopeDir))?.branch
+              ?? scopeDir?.split(/[\\/]/).filter(Boolean).at(-1)}
+          </span>
+        )}
+        {focused && hasTabs && (
+          <div className="log-scope-switch" role="group" aria-label="终端筛选范围">
+            <button
+              type="button"
+              className={`log-scope-btn${effectiveScope === 'current' ? ' on' : ''}`}
+              title="只显示当前项目/工作树的终端与日志"
+              aria-pressed={effectiveScope === 'current'}
+              onClick={() => changeScope('current')}
+            >
+              当前 <span className="tnum">{currentCount}</span>
+            </button>
+            <button
+              type="button"
+              className={`log-scope-btn${effectiveScope === 'all' ? ' on' : ''}`}
+              title="显示全部终端与日志"
+              aria-pressed={effectiveScope === 'all'}
+              onClick={() => changeScope('all')}
+            >
+              全部 <span className="tnum">{totalCount}</span>
+            </button>
+          </div>
+        )}
         {activeUrl && (
           <button
             className="btn btn-small"
@@ -517,7 +647,7 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
               terminalWindow.detach()
             }
           }}>{detached ? '停靠回工作台' : '弹出终端'}</button>
-          {!detached && <div className="log-dock-group" title="切换终端停靠布局（底部 / 左侧 / 右侧 / 最大化还原）">
+          {!detached && <div className="log-dock-group" title="切换终端布局（主区 / 底部 / 左侧 / 右侧 / 最大化）">
             {logDock === 'maximized' && (
               <button
                 type="button"
@@ -537,6 +667,8 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
                   type="button"
                   className={`icon-btn dock-btn${active ? ' on' : ''}`}
                   title={isMax && active ? '还原回最大化前的位置' : opt.label}
+                  aria-label={opt.label}
+                  aria-pressed={active}
                   onClick={() => setLogDock(opt.value)}
                 >
                   {isMax && active ? '❐' : opt.icon}
@@ -547,12 +679,13 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
         </div>
       </div>
       {hasTabs ? (
+        hasVisibleTabs ? (
         <div className="log-tab-groups" title="在面板内用 Ctrl+PageUp / Ctrl+PageDown 切换标签">
-          {shells.order.length > 0 && (
+          {visibleShellOrder.length > 0 && (
             <div className="log-tab-group" role="group" aria-label="交互终端">
               <span className="log-group-label">终端</span>
               <div className="log-tabs">
-                {shells.order.map((id) => {
+                {visibleShellOrder.map((id) => {
                   const s = shells.sessions[id]
                   const state = shellState(s)
                   const name = shells.names[id] ?? s.title
@@ -574,11 +707,11 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
               </div>
             </div>
           )}
-          {order.length > 0 && (
+          {visibleRunOrder.length > 0 && (
             <div className="log-tab-group" role="group" aria-label="脚本日志">
               <span className="log-group-label">脚本日志</span>
               <div className="log-tabs">
-                {order.map((runId) => {
+                {visibleRunOrder.map((runId) => {
                   const s = sessions[runId]
                   const state = tabState(s, Boolean(stoppedByUser[runId]))
                   const on = currentRun?.runId === runId
@@ -599,6 +732,14 @@ export function LogPanel({ projects, onDetached }: { projects: Project[]; onDeta
             </div>
           )}
         </div>
+        ) : open && (
+          <div className="log-empty-scoped hint">
+            <span>当前工作树暂无终端或日志。</span>
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => changeScope('all')}>
+              查看全部（{totalCount}）
+            </button>
+          </div>
+        )
       ) : open && <p className="log-empty hint">新建终端，或从项目运行脚本查看日志。</p>}
       {open && currentShell && (
         <div className="log-shell-meta">

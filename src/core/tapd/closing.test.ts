@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closesTapd } from './closing'
+import { closesTapd, returnsOwnerToCreator } from './closing'
 
 describe('closesTapd', () => {
   it('closes a task only when its status is done', () => {
@@ -13,5 +13,16 @@ describe('closesTapd', () => {
     expect(closesTapd('story', 'status_8', '已上线', true)).toBe(true)
     expect(closesTapd('story', 'status_6', '研发中', false)).toBe(false)
     expect(closesTapd('story', 'open', '未完成', false)).toBe(false)
+  })
+})
+
+describe('returnsOwnerToCreator', () => {
+  it('matches resolved and rejected transitions by code or label', () => {
+    expect(returnsOwnerToCreator('resolved', '已解决')).toBe(true)
+    expect(returnsOwnerToCreator('rejected', '已拒绝')).toBe(true)
+    expect(returnsOwnerToCreator('status_9', '拒绝')).toBe(true)
+    expect(returnsOwnerToCreator('rejected', '不予处理')).toBe(true)
+    expect(returnsOwnerToCreator('in_progress', '接受/处理')).toBe(false)
+    expect(returnsOwnerToCreator('done', '已完成')).toBe(false)
   })
 })

@@ -1,5 +1,10 @@
 import type { ApifoxApiRef } from './apifoxWeb'
 import type {
+  AgentChatEvent,
+  AgentChatMode,
+  AgentChatSession,
+  AgentProvider,
+  AgentProviderInfo,
   BranchList,
   MulticaCommitRequest,
   MulticaCompleteResult,
@@ -22,11 +27,6 @@ import type {
   CnbBuildStart,
   CnbTriggers,
   CnbSummaryItem,
-  UaDashboardOpen,
-  UaDiffImpact,
-  UaGraphStatus,
-  UaSyncResult,
-  UaTerminalPlan,
   CloneProgress,
   CloneRequest,
   RegistryResult,
@@ -79,10 +79,16 @@ import type {
   GitWorktree,
   ProjectWorktreeCreate,
   ProjectWorktreeOverview,
+  ProjectWorktreeRemoveOptions,
+  ProjectWorktreeRemoveResult,
+  WorktreeSharedResult,
+  ProjectFileListResult,
+  ProjectFilePreview,
   HistoryPage,
   HistoryQuery,
   HistoryRefs,
   CommitFileChange,
+  CommitMessageSuggestion,
   TodoItem,
   TodoToggleResult,
   LocalTask,
@@ -105,6 +111,7 @@ export const Channels = {
   gitWorktreeOverview: 'git.worktreeOverview',
   gitCreateWorktree: 'git.createWorktree',
   gitRemoveWorktree: 'git.removeWorktree',
+  gitPruneWorktrees: 'git.pruneWorktrees',
   gitOpenWorktree: 'git.openWorktree',
   runnerScripts: 'runner.scripts',
   runnerStart: 'runner.start',
@@ -146,16 +153,6 @@ export const Channels = {
   cnbSummary: 'cnb.summary',
   cnbTriggers: 'cnb.triggers',
   cnbStart: 'cnb.start',
-  uaGraphStatus: 'ua.graphStatus',
-  uaOpenDashboard: 'ua.openDashboard',
-  uaStopDashboard: 'ua.stopDashboard',
-  uaPrepareTerminal: 'ua.prepareTerminal',
-  uaSyncToVault: 'ua.syncToVault',
-  uaExportDomainDoc: 'ua.exportDomainDoc',
-  uaDiffImpact: 'ua.diffImpact',
-  uaVaultStatus: 'ua.vaultStatus',
-  uaOpenVaultDashboard: 'ua.openVaultDashboard',
-  uaStopVaultDashboard: 'ua.stopVaultDashboard',
   alignList: 'align.list',
   alignAdd: 'align.add',
   alignRefresh: 'align.refresh',
@@ -167,6 +164,7 @@ export const Channels = {
   gitCommit: 'git.commit',
   gitDiscard: 'git.discard',
   gitGenerateCommitMsg: 'git.generateCommitMsg',
+  gitCancelGenerateCommitMsg: 'git.cancelGenerateCommitMsg',
   gitStashes: 'git.stashes',
   gitStashPush: 'git.stashPush',
   gitStashPop: 'git.stashPop',
@@ -176,6 +174,11 @@ export const Channels = {
   gitHistoryRefs: 'git.historyRefs',
   gitCommitFiles: 'git.commitFiles',
   gitFileDiff: 'git.fileDiff',
+  filesList: 'files.list',
+  filesRead: 'files.read',
+  filesReveal: 'files.reveal',
+  filesOpenInCursor: 'files.openInCursor',
+  filesResolve: 'files.resolve',
   multicaOverview: 'multica.overview',
   multicaIssue: 'multica.issue',
   multicaFindByTapd: 'multica.findByTapd',
@@ -242,7 +245,15 @@ export const Channels = {
   localTaskUpdate: 'localTask.update',
   localTaskRemove: 'localTask.remove',
   localTaskRestore: 'localTask.restore',
-  localTaskDispatch: 'localTask.dispatch'
+  localTaskDispatch: 'localTask.dispatch',
+  agentProviders: 'agent.providers',
+  agentOpen: 'agent.open',
+  agentList: 'agent.list',
+  agentGet: 'agent.get',
+  agentSend: 'agent.send',
+  agentCancel: 'agent.cancel',
+  agentSetMode: 'agent.setMode',
+  agentClose: 'agent.close'
 } as const
 
 export const Events = {
@@ -269,7 +280,8 @@ export const Events = {
   apifoxPage: 'apifox:page',
   apifoxApi: 'apifox:api',
   assistantProgress: 'assistant:progress',
-  projectCloneProgress: 'project:cloneProgress'
+  projectCloneProgress: 'project:cloneProgress',
+  agentEvent: 'agent:event'
 } as const
 
 export type StatusMap = Record<string, Result<RepoStatus>>
@@ -296,14 +308,16 @@ export interface WorkbenchApi {
     merge(projectId: string, source: string, target: string): Promise<Result<null>>
     worktrees(projectId: string): Promise<Result<GitWorktree[]>>
     worktreeOverview(projectId: string): Promise<Result<ProjectWorktreeOverview>>
-    createWorktree(projectId: string, input: ProjectWorktreeCreate): Promise<Result<null>>
-    removeWorktree(projectId: string, cwd: string): Promise<Result<null>>
+    createWorktree(projectId: string, input: ProjectWorktreeCreate): Promise<Result<WorktreeSharedResult>>
+    removeWorktree(projectId: string, cwd: string, options?: ProjectWorktreeRemoveOptions): Promise<Result<ProjectWorktreeRemoveResult>>
+    pruneWorktrees(projectId: string): Promise<Result<string>>
     openWorktree(projectId: string, cwd: string): Promise<Result<null>>
     changes(projectId: string): Promise<Result<WorktreeChange[]>>
     diff(projectId: string, path: string): Promise<Result<string>>
     commit(projectId: string, files: string[], message: string): Promise<Result<string>>
     discard(projectId: string, files: string[]): Promise<Result<null>>
-    generateCommitMsg(projectId: string, files: string[], writer?: ReportWriter): Promise<Result<string>>
+    generateCommitMsg(projectId: string, files: string[], writer?: ReportWriter): Promise<Result<CommitMessageSuggestion>>
+    cancelGenerateCommitMsg(): Promise<Result<null>>
     stashes(projectId: string): Promise<Result<GitStashEntry[]>>
     stashPush(projectId: string, message?: string): Promise<Result<null>>
     stashPop(projectId: string, index: number): Promise<Result<null>>
@@ -315,6 +329,14 @@ export interface WorkbenchApi {
     historyRefs(projectId: string): Promise<Result<HistoryRefs>>
     commitFiles(projectId: string, rev: string): Promise<Result<CommitFileChange[]>>
     fileDiff(projectId: string, rev: string, file: string): Promise<Result<string>>
+  }
+  /** 项目当前活跃工作树内的只读文件浏览与外部联动 */
+  files: {
+    list(projectId: string, dir?: string, showIgnored?: boolean): Promise<Result<ProjectFileListResult>>
+    read(projectId: string, path: string): Promise<Result<ProjectFilePreview>>
+    reveal(projectId: string, path: string): Promise<Result<null>>
+    openInCursor(projectId: string, path: string): Promise<Result<null>>
+    resolve(projectId: string, path: string): Promise<Result<string>>
   }
   multica: {
     /** force 时清空元数据缓存 */
@@ -397,18 +419,6 @@ export interface WorkbenchApi {
     triggers(projectId: string, branch: string): Promise<Result<CnbTriggers>>
     /** 按按钮名称触发。名称必须是当前分支匹配到的按钮 */
     start(projectId: string, branch: string, name: string): Promise<Result<CnbBuildStart>>
-  }
-  ua: {
-    graphStatus(projectId: string): Promise<Result<UaGraphStatus>>
-    openDashboard(projectId: string): Promise<Result<UaDashboardOpen>>
-    stopDashboard(projectId: string): Promise<Result<null>>
-    prepareTerminal(projectId: string, mode?: 'code' | 'domain'): Promise<Result<UaTerminalPlan>>
-    syncToVault(projectId: string): Promise<Result<UaSyncResult>>
-    exportDomainDoc(projectId: string): Promise<Result<string>>
-    diffImpact(projectId: string, paths: string[]): Promise<Result<UaDiffImpact | null>>
-    vaultStatus(): Promise<Result<UaGraphStatus>>
-    openVaultDashboard(): Promise<Result<UaDashboardOpen>>
-    stopVaultDashboard(): Promise<Result<null>>
   }
   align: {
     list(tapdKey: string): Promise<Result<AlignState>>
@@ -526,6 +536,16 @@ export interface WorkbenchApi {
       agentId: string | null
     }): Promise<Result<LocalTask[]>>
   }
+  agent: {
+    providers(): Promise<Result<AgentProviderInfo[]>>
+    open(projectId: string, provider?: AgentProvider, mode?: AgentChatMode): Promise<Result<AgentChatSession>>
+    list(): Promise<Result<AgentChatSession[]>>
+    get(sessionId: string): Promise<Result<AgentChatSession | null>>
+    send(sessionId: string, text: string): Promise<Result<AgentChatSession>>
+    cancel(sessionId: string): Promise<Result<null>>
+    setMode(sessionId: string, mode: AgentChatMode): Promise<Result<AgentChatSession>>
+    close(sessionId: string): Promise<Result<null>>
+  }
   on: {
     registryChanged(cb: () => void): Unsubscribe
     runnerOutput(cb: (e: RunnerOutputEvent) => void): Unsubscribe
@@ -559,5 +579,6 @@ export interface WorkbenchApi {
     apifoxApi(cb: (api: ApifoxApiRef | null) => void): Unsubscribe
     assistantProgress(cb: (text: string) => void): Unsubscribe
     projectCloneProgress(cb: (progress: CloneProgress) => void): Unsubscribe
+    agentEvent(cb: (event: AgentChatEvent) => void): Unsubscribe
   }
 }

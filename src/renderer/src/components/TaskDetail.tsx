@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { returnsOwnerToCreator } from '../../../core/tapd/closing'
 import { descriptionParts, isTapdImageUrl } from '../../../core/tapd/descriptionParts'
 import { tapdShortId } from '../../../core/tapd/normalize'
 import type { Prefs, Project, TapdBoard, TapdItem, TapdKind, TapdTransition } from '../../../shared/types'
@@ -438,7 +439,7 @@ export function TaskDetail({ itemKey, projects, prefs, onClose }: Props) {
             </label>
             <p className="hint">
               会直接修改 TAPD 上的单子状态。填写的备注会写成这条单的评论。
-              {confirming.label === '已解决' ? '处理人会改为这张单的创建人。' : ''}
+              {returnsOwnerToCreator(confirming.to, confirming.label) ? '处理人会改为这张单的创建人。' : ''}
             </p>
             <div className="button-row">
               <button className="btn btn-primary" disabled={busy} onClick={() => transition(confirming)}>

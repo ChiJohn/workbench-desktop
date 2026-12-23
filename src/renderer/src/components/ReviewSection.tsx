@@ -1,8 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { formatDiffNotes, type DiffNote } from '../../../shared/pairDiff'
 import type { MulticaCommitRequest, MulticaIssue, Project, ReportWriter } from '../../../shared/types'
 import { api, unwrap } from '../api'
 import { qk, refreshMultica, refreshStatus, useGitChanges, useGitDiff } from '../queries'
+import { insertIntoTerminal } from '../sendToTerminal'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { DiffView } from './DiffView'
@@ -15,6 +17,7 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
   const diff = useGitDiff(repo.id, viewing)
+  const [notes, setNotes] = useState<DiffNote[]>([])
   const [feedback, setFeedback] = useState('')
   const [commitMsg, setCommitMsg] = useState<string | null>(null)
   const [writer, setWriter] = useState<ReportWriter>(loadCommitWriter)
@@ -26,12 +29,6 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
     if (changes.data && selected === null) setSelected(new Set(changes.data.map((c) => c.path)))
   }, [changes.data, selected])
   const chosen = files.filter((f) => selected?.has(f.path)).map((f) => f.path)
-  const impact = useQuery({
-    queryKey: qk.uaDiffImpact(repo.id, chosen),
-    queryFn: () => unwrap(api.ua.diffImpact(repo.id, chosen)),
-    enabled: chosen.length > 0,
-    retry: false
-  })
 
   const toggle = (path: string) => {
     const next = new Set(selected ?? [])
@@ -50,12 +47,31 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
     ])
   }
 
+  const addNote = (note: Omit<DiffNote, 'id'>) => {
+    setNotes((prev) => [...prev, { ...note, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }])
+  }
+
+  const removeNote = (id: string) => {
+    setNotes((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  const combinedFeedback = () => {
+    const noteText = formatDiffNotes(notes)
+    const manual = feedback.trim()
+    if (!noteText) return manual
+    if (!manual) return noteText
+    return `${manual}\n\n${noteText}`
+  }
+
   const sendBack = async () => {
+    const body = combinedFeedback()
+    if (!body) return
     setBusy(true)
     try {
-      await unwrap(api.multica.comment(issue.id, feedback, pageUrl))
+      await unwrap(api.multica.comment(issue.id, body, pageUrl))
       toast.success('已打回', issue.assigneeType === 'agent' ? `已 @${issue.assigneeName}` : undefined)
       setFeedback('')
+      setNotes([])
       await afterChange()
     } catch (e) {
       toast.error(e, '打回失败')
@@ -158,7 +174,13 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
                     ) : diff.isError ? (
                       <p className="error-text">{diff.error.message}</p>
                     ) : (
-                      <DiffView text={diff.data ?? ''} />
+                      <DiffView
+                        text={diff.data ?? ''}
+                        file={f.path}
+                        notes={notes.filter((n) => n.file === f.path)}
+                        onAddNote={addNote}
+                        onRemoveNote={removeNote}
+                      />
                     )}
                   </div>
                 )}
@@ -168,45 +190,45 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
         </div>
       )}
 
-      {impact.data && (
-        <div className="ua-impact">
-          <p className="hint">
-            UA 影响面（<span className="mono">{impact.data.graphRel}</span>）：勾选的改动匹配图谱{' '}
-            {impact.data.matchedFiles.length} 个文件
-            {impact.data.untrackedFiles.length > 0 && `，${impact.data.untrackedFiles.length} 个新文件尚未入图谱`}
-            {impact.data.impacted.length > 0
-              ? `，波及 ${impact.data.impacted.length} 个上下游模块：`
-              : '，未发现跨文件图谱依赖波及。'}
-          </p>
-          {impact.data.impacted.length > 0 && (
-            <div className="change-list">
-              {impact.data.impacted.map((item) => (
-                <div key={item.id} className="ua-impact-row" title={item.summary || item.name}>
-                  <span
-                    className={`task-status ${item.relation === 'caller' ? 'st-doing' : 'st-todo'}`}
-                    title={item.edgeTypes.join(', ')}
-                  >
-                    {item.relation === 'caller' ? '调用方' : '依赖方'}
-                  </span>
-                  <span className="mono">{item.filePath ?? item.name}</span>
-                  {item.summary && <span className="muted ua-impact-summary">{item.summary}</span>}
-                </div>
-              ))}
-            </div>
-          )}
+      {notes.length > 0 && (
+        <div className="diff-notes-bar">
+          <span className="hint tnum">已添加 {notes.length} 条行内批注</span>
+          <div className="button-row wrap">
+            <button
+              className="btn btn-small"
+              type="button"
+              onClick={() => {
+                const formatted = formatDiffNotes(notes)
+                setFeedback((prev) => (prev.trim() ? `${prev.trim()}\n\n${formatted}` : formatted))
+                setNotes([])
+              }}
+            >
+              填入打回意见
+            </button>
+            <button
+              className="btn btn-small"
+              type="button"
+              onClick={() => void insertIntoTerminal(combinedFeedback(), `${notes.length} 条审查批注`)}
+            >
+              发到当前终端
+            </button>
+            <button className="btn btn-small btn-ghost" type="button" onClick={() => setNotes([])}>
+              清空批注
+            </button>
+          </div>
         </div>
       )}
 
       <textarea
         className="review-input"
         rows={3}
-        placeholder={issue.assigneeType === 'agent' ? `打回意见，会自动 @${issue.assigneeName}` : '打回意见'}
+        placeholder={issue.assigneeType === 'agent' ? `打回意见（可直接在 diff 行点 + 加批注），会自动 @${issue.assigneeName}` : '打回意见（可直接在 diff 行点 + 加批注）'}
         value={feedback}
         onChange={(e) => setFeedback(e.target.value)}
       />
       <div className="button-row wrap">
-        <button className="btn" disabled={busy || !feedback.trim()} onClick={sendBack}>
-          打回
+        <button className="btn" disabled={busy || (!feedback.trim() && notes.length === 0)} onClick={sendBack}>
+          {notes.length > 0 ? `打回（含 ${notes.length} 条批注）` : '打回'}
         </button>
         <button
           className="btn"
@@ -270,8 +292,12 @@ export function ReviewSection({ issue, repo, pageUrl }: { issue: MulticaIssue; r
                     onClick={async () => {
                       setGeneratingMsg(true)
                       try {
-                        const msg = await unwrap(api.git.generateCommitMsg(repo.id, chosen, writer))
-                        setCommitMsg(`${msg}\n\nmultica: ${issue.identifier}`)
+                        const suggestion = await unwrap(api.git.generateCommitMsg(repo.id, chosen, writer))
+                        setCommitMsg((current) => {
+                          if (current === null || (suggestion.source === 'local' && current.trim())) return current
+                          return `${suggestion.message}\n\nmultica: ${issue.identifier}`
+                        })
+                        if (suggestion.source === 'local') toast.failure(`${suggestion.reason}；请检查提交信息后继续`)
                       } catch (e) {
                         toast.error(e, 'AI 生成提交信息失败')
                       } finally {

@@ -1,6 +1,6 @@
 # workbench-desktop
 
-个人前端开发工作台（Electron + React + TypeScript）。从 Obsidian vault 的 `项目.md` 读取项目列表，集成了仓库状态总览、多工作树管理、内嵌终端与独立终端窗口、脚本运行、常用 Git 操作、小程序构建与发版、TAPD / 自建任务中心、Multica 智能体与公司 Apifox 内嵌协同、Understand Anything 知识图谱、知识问答与定时检索，以及日报 / 周报 / 月报的素材汇总与 AI 写稿。
+个人前端开发工作台（Electron + React + TypeScript）。从 Obsidian vault 的 `项目.md` 读取项目列表，集成了仓库状态总览、多工作树管理、内嵌终端与独立终端窗口、脚本运行、常用 Git 操作、小程序构建与发版、TAPD / 自建任务中心、Multica 智能体与公司 Apifox 内嵌协同、知识问答与定时检索，以及日报 / 周报 / 月报的素材汇总与 AI 写稿。
 
 ## 安装与运行
 
@@ -32,7 +32,7 @@ node node_modules/electron/install.js
   - 默认全局快捷键：`Ctrl+Alt+W` 唤起/隐藏主窗口、`Ctrl+Alt+Space` 全局命令搜索、`Ctrl+Alt+T` 新建待办、`Ctrl+Alt+A` 唤起 AI 助手；关闭主窗口默认隐藏到系统托盘，脚本与终端继续运行，从托盘「退出」时会确认并停止运行中的脚本。
 - **数据持久化分层**：
   - **本机目录**（`%APPDATA%\workbench-desktop` / 打包态 `%APPDATA%\工作台`，可用环境变量 `WORKBENCH_USER_DATA` 覆盖）：`prefs.json`（令牌经系统 `safeStorage` 加密）、`local-tasks.json`（自建任务）、`terminal-bindings.json`（任务工作树绑定）、`assistant-threads.json`（AI 助手历史对话）、`task-worktrees/` 等。
-  - **Obsidian Vault**：`项目.md`、`待办.md`、`便利贴.md`、`任务/task-*.md`、`项目/<项目名>/`（含 `检索.md` 与 `.ua/` 图谱）、`汇报/`，以及自动同步的去敏偏好备份 `.workbench/prefs-backup.json`（不含令牌与 `vaultPath`，可在「设置 → 基础与路径」一键恢复）。
+  - **Obsidian Vault**：`项目.md`、`待办.md`、`便利贴.md`、`任务/task-*.md`、`项目/<项目名>/`（含 `检索.md`）、`汇报/`，以及自动同步的去敏偏好备份 `.workbench/prefs-backup.json`（不含令牌与 `vaultPath`，可在「设置 → 基础与路径」一键恢复）。
 
 ## 核心功能
 
@@ -56,13 +56,6 @@ node node_modules/electron/install.js
 - 构建后会复核 `project.config.json` 中的 appid（Taro 以 `dist/` 中的为准），与确认时不一致会停止上传
 - CLI 出错时退出码可能仍为 0，因此以输出中的 `[error]` / `×` 判断失败
 
-### Understand Anything 看板与图谱协同
-
-- **图谱统一保存在 Obsidian Vault**：各项目的 UA 图谱默认归档在 Vault 的 `项目/<项目名>/.ua/` 下（排除 `intermediate/`、`tmp/`、`diff-overlay.json` 等临时文件），不污染代码仓库的 Git 工作区；打开看板时由工作台内置只读服务将 Vault 中的图谱与代码仓库中的源文件关联展示（点击图谱节点仍可只读预览真实源码）。
-- **项目详情页「Understand Anything」卡片**：自动读取 Vault `项目/<项目名>/.ua/knowledge-graph.json` 展示节点/边/分层/导览统计与基准 commit，并与当前仓库最新提交比对提示是否需要增量更新；点「在终端生成图谱 / 在终端增量更新」会自动把已有图谱临时铺回仓库做增量分析，退出 Claude 时自动归档回 Vault 并清理仓库 `.ua/`（若在 Cursor 中生成，也可点「收纳到 Vault 并清理仓库」一键迁入）。
-- **派单与改动审查联动**：向 multica 智能体派单时，自动从对应项目的 Vault 图谱匹配相关模块及上下游关联附在派单正文中；在智能体审查页勾选本地改动文件时，自动展示基于图谱边关系的「UA 影响面」（区分上游调用方与下游依赖方）。
-- **Vault 知识图谱**：「知识」页底部「知识图谱（Understand Anything）」卡片支持对整个 Obsidian Vault 运行 `/understand-knowledge .`，并在浏览器中只读打开双链与实体聚类看板。
-
 ### 任务中心
 
 左侧活动栏「任务」页包含 **TAPD 任务** 与 **自建任务** 两个标签：
@@ -79,7 +72,7 @@ node node_modules/electron/install.js
 
 - **Multica 协同**：通过 Multica CLI 对接本地 Docker（默认 `http://localhost:3000`）或云端 [multica](https://multica.ai)，复用登录信息，工作台不保存 Multica 令牌；在活动栏「Multica」直接内嵌网页面板并附带审查侧栏，桌面端退出时可自动拉起本机守护进程。
 - **派单与关联**：支持从 TAPD 详情、自建任务或待办派给智能体（新建单子或挂到已有单子），已派单任务用圆点标出状态；可选择/新建本地 worktree 并将路径与分支写入描述供参考。
-- **审查、提交与回填**：任务处于审核中且关联仓库时，在侧栏查看当前活跃工作树的本地改动 diff（支持手动刷新改动）、查看 UA 影响面、打回（评论并 `@智能体`）、通过，或**通过并提交**（勾选文件、支持 AI 生成提交信息、只 commit 不 push）；完成后自动回填 Vault 任务卡。
+- **审查、提交与回填**：任务处于审核中且关联仓库时，在侧栏查看当前活跃工作树的本地改动 diff（支持手动刷新改动）、打回（评论并 `@智能体`）、通过，或**通过并提交**（勾选文件、支持 AI 生成提交信息、只 commit 不 push）；完成后自动回填 Vault 任务卡。
 - **项目对应**：自动读取项目描述中的 `代码仓库目录：<路径>` 或匹配同名 Vault 项目，也可在「设置 → AI 与 Multica」手工配置项目对应与默认执行模式（`in_place` / `worktree`）。
 - **内嵌 Apifox**：活动栏「接口」直接内嵌公司 Apifox 网页（登录态持久化在独立 `persist:apifox` 分区），自动识别当前打开的接口并支持一键添加到 Multica 任务。
 

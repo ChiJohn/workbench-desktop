@@ -175,6 +175,15 @@ export function IconPanelLeft(props: IconProps) {
   )
 }
 
+export function IconPanelRight(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="15" y1="3" x2="15" y2="21" />
+    </Icon>
+  )
+}
+
 export function IconSun(props: IconProps) {
   return (
     <Icon {...props}>

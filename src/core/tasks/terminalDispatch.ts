@@ -22,7 +22,6 @@ export interface UpsertVaultTaskCardInput {
   tapdItem?: TapdItem
   designs?: DispatchDesign[]
   contracts?: DispatchContract[]
-  uaContext?: string | null
   knowledgeContext?: string | null
   branch?: string | null
   recordDispatch?: boolean
@@ -177,7 +176,6 @@ ${input.recordDispatch === false ? '' : `- ${ts}：从工作台待办生成并�
   const contextParts: string[] = []
   const alignBlock = renderAlignForDispatch(input.designs ?? [], input.contracts ?? [])
   if (alignBlock) contextParts.push(nestHeadings(alignBlock.trim()))
-  if (input.uaContext?.trim()) contextParts.push(nestHeadings(input.uaContext.trim()))
   if (input.knowledgeContext?.trim()) contextParts.push(nestHeadings(input.knowledgeContext.trim()))
 
   if (contextParts.length > 0) {

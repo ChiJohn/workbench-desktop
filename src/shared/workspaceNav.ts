@@ -57,12 +57,13 @@ export function toggleWorkspace(state: WorkspaceNav, id: WorkspaceId): Workspace
 }
 
 export function focusProject(state: WorkspaceNav, id: string): WorkspaceNav {
-  return { ...state, projectId: id, settingsOpen: false }
+  return { ...state, projectId: id, workspace: null, settingsOpen: false }
 }
 
 export function clickProject(state: WorkspaceNav, id: string): WorkspaceNav {
-  if (id !== state.projectId) return focusProject(state, id)
-  if (state.settingsOpen) return { ...state, settingsOpen: false }
+  if (id !== state.projectId || state.workspace !== null || state.settingsOpen) {
+    return focusProject(state, id)
+  }
   return state
 }
 

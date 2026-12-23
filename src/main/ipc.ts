@@ -6,9 +6,11 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { loadTapdImage } from '../core/tapd/previewImage'
 import { AlignController, appendAlign } from './align'
+import { AgentChatHost } from './agentHost'
 import { stopOcrService } from './paddleRecognize'
 import { mcpSnippet } from '../core/align/mcpSnippet'
-import { buildCommitPrompt, cleanCommitMessage } from '../core/git/commitPrompt'
+import { suggestCommitMessage } from '../core/git/commitPrompt'
+import { listProjectDir, readProjectFile, resolveProjectEntry } from '../core/files/projectFiles'
 import { readVaultPrefsBackup, VAULT_PREFS_REL } from '../core/prefs/vaultBackup'
 import { ReportWriterRunner, resolveWriter } from '../core/report/writer'
 import { killTree } from '../core/runner/killTree'
@@ -35,7 +37,7 @@ import { DEFAULT_GLOBAL_COMMAND_HOTKEY } from '../shared/commandWindow'
 import { multicaPanelUrl } from '../shared/multicaWeb'
 import { remoteWebUrl } from '../shared/repoUrl'
 import { findMiniprogramRoot, resolveMiniprogramRoot } from '../core/launcher/launcherService'
-import { buildReleaseInfo } from '../core/release/releaseInfo'
+import { buildReleaseInfo, resolveReleaseAppPath } from '../core/release/releaseInfo'
 import { readScripts } from '../core/runner/packageScripts'
 import { initVault } from '../core/vault/initVault'
 import { detectType } from '../core/registry/detectType'
@@ -69,6 +71,7 @@ import type {
   ProjectWriteRequest,
   ProjectWorktreeCreate,
   ProjectWorktreeOverview,
+  ProjectWorktreeRemoveOptions,
   ShellOpenOptions,
   TapdBatchResult,
   TapdDetail,
@@ -91,20 +94,6 @@ import type { ProjectAdmin } from '../core/registry/projectAdmin'
 import type { RepoClone } from '../core/registry/repoClone'
 import type { Services } from './services'
 import { CnbController } from './cnb'
-import { UaViewerHost } from './uaViewer'
-import { todayStamp } from '../core/knowledge/notes'
-import { exportDomainInteractionToVault } from '../core/ua/domainDoc'
-import { findUaGraph, readUaGraphSummary, readUaGraphSummaryFromDir } from '../core/ua/graphDir'
-import { analyzeUaDiffImpact, buildUaDispatchContext } from '../core/ua/graphContext'
-import { detectUaClaudePlugin } from '../core/ua/pluginStatus'
-import {
-  buildUaTerminalLine,
-  ensureUaSyncHelper,
-  projectVaultUaDir,
-  resolveProjectUaLocation,
-  stageVaultUaToRepo,
-  syncRepoUaToVault
-} from '../core/ua/vaultStorage'
 import { StickyNoteController } from './stickyNote'
 import { ShellHost } from './shell'
 import { TodoController } from './todo'
@@ -152,9 +141,13 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   registerFloatWindows()
   const { registry, git, runner, launcher, prefs, release, tapd, tapdToken, apifoxToken, cnbToken, multica } = services
   const shells = new ShellHost(services)
+  const agentChats = new AgentChatHost(services)
   const userData = app.getPath('userData')
   const terminalTargets = new TerminalTargetService(
-    git, new TerminalBindingStore(join(userData, 'terminal-bindings.json')), join(userData, 'task-worktrees')
+    git,
+    new TerminalBindingStore(join(userData, 'terminal-bindings.json')),
+    join(userData, 'task-worktrees'),
+    (projectId) => prefs.get().repos[projectId]?.worktreeSharedPaths
   )
   const terminalSessions = new TerminalLaunchSessions()
   const align = new AlignController({
@@ -224,15 +217,22 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     ])
     const protectedPaths = protectedWorktreePaths(projects)
     const rows = await mapLimit(trees, 4, async (tree, index) => {
-      const available = existsSync(tree.path)
-      const changes = available ? await git.status(tree.path).then((status) => status.changes, () => null) : null
+      const exists = existsSync(tree.path)
+      const available = exists && !tree.prunable
+      const status = available ? await git.status(tree.path).catch(() => null) : null
+      const changes = status ? status.changes : null
+      const ahead = status?.ahead ?? 0
+      const behind = status?.behind ?? 0
       const main = index === 0
+      const inUse = protectedPaths.some((path) => dirsMatch(path, tree.path))
       const removalBlock = main ? '主工作树不可移除' :
-        !available ? '目录不存在' :
-        protectedPaths.some((path) => dirsMatch(path, tree.path)) ? '项目、任务或终端正在使用' :
-        !tree.branch ? '分离 HEAD，需先保存分支' :
+        tree.prunable ? 'git 记录已失效（可点「清理失效记录」prune 或强制移除）' :
+        !exists ? '目录不存在（可点「清理失效记录」prune）' :
+        inUse ? '项目、任务或终端正在使用' :
+        !tree.branch ? '分离 HEAD，需先保存分支或强制移除' :
         changes === null ? '无法确认工作树状态' : changes > 0 ? '有未提交改动' : undefined
-      return { ...tree, main, available, changes, removalBlock }
+      const forceRemovable = !main && !inUse && (Boolean(tree.prunable) || (available && (!tree.branch || changes === null || changes > 0)))
+      return { ...tree, main, available, changes, ahead, behind, removalBlock, forceRemovable }
     })
     return {
       trees: rows,
@@ -245,17 +245,20 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       }
     }
   })
-  handle(Channels.gitCreateWorktree, async (id: string, input: ProjectWorktreeCreate) => {
-    await git.createProjectWorktree((await registry.require(id)).repoPath, input)
-    return null
-  })
+  handle(Channels.gitCreateWorktree, async (id: string, input: ProjectWorktreeCreate) =>
+    git.createProjectWorktree(
+      (await registry.require(id)).repoPath,
+      input,
+      prefs.get().repos[id]?.worktreeSharedPaths
+    )
+  )
   handle(Channels.gitOpenWorktree, async (id: string, cwd: string) => {
     const path = await git.requireWorktree((await registry.require(id)).repoPath, cwd)
     const error = await shell.openPath(path)
     if (error) throw new AppError('WORKTREE_OPEN', '无法打开工作树目录', error)
     return null
   })
-  handle(Channels.gitRemoveWorktree, async (id: string, cwd: string) => {
+  handle(Channels.gitRemoveWorktree, async (id: string, cwd: string, options?: ProjectWorktreeRemoveOptions) => {
     const project = await registry.require(id)
     const { projects } = await registry.current()
     const repoIds = new Set(projects.filter((item) => dirsMatch(item.repoPath, project.repoPath)).map((item) => item.id))
@@ -263,12 +266,20 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       release.list().some((job) => repoIds.has(job.projectId) && job.status === 'running')) {
       throw new AppError('WORKTREE_IN_USE', '请先停止项目正在运行的脚本或发版任务')
     }
-    await git.removeProjectWorktree(project.repoPath, cwd, protectedWorktreePaths(projects))
+    const result = await git.removeProjectWorktree(project.repoPath, cwd, protectedWorktreePaths(projects), {
+      force: Boolean(options?.force),
+      deleteBranch: Boolean(options?.deleteBranch),
+      sharedPaths: prefs.get().repos[id]?.worktreeSharedPaths
+    })
     const repos = Object.fromEntries(Object.entries(prefs.get().repos)
       .filter(([, value]) => value.worktreePath && dirsMatch(value.worktreePath, cwd))
       .map(([projectId]) => [projectId, { worktreePath: '' }]))
     if (Object.keys(repos).length) prefs.update({ repos })
-    return null
+    return result
+  })
+  handle(Channels.gitPruneWorktrees, async (id: string) => {
+    const project = await registry.require(id)
+    return git.pruneWorktrees(project.repoPath)
   })
   handle(Channels.gitBranches, async (id: string) => git.branches(await repoPath(id)))
   handle(Channels.gitCheckout, async (id: string, branch: string) => {
@@ -320,9 +331,12 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     const project = await registry.require(id)
     if (project.type !== 'miniapp') throw new AppError('NOT_MINIAPP', '只有小程序项目可以发版')
     const override = prefs.get().repos[id]?.miniprogramRoot?.trim()
-    const path = await repoPath(id)
-    const root = override ? resolveMiniprogramRoot(path, override, await checkoutBases(project.repoPath)) : await findMiniprogramRoot(path)
-    return { project, root, path }
+    const active = await repoPath(id)
+    const trees = await git.worktrees(project.repoPath).catch(() => [])
+    const appPath = resolveReleaseAppPath(project.repoPath, active, trees)
+    const bases = [project.repoPath, ...trees.map((tree) => tree.path)]
+    const root = override ? resolveMiniprogramRoot(active, override, bases) : await findMiniprogramRoot(appPath)
+    return { project, root, path: appPath }
   }
 
   handle(Channels.releaseInfo, async (id: string) => {
@@ -450,13 +464,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     }
 
     const target = prepared ?? await prepare()
-    const uaLoc = resolveProjectUaLocation(vaultPath, project)
-    const uaContext = uaLoc.graphDir
-      ? buildUaDispatchContext(target.cwd, `${title}\n${finalDesc}`, 6, {
-          graphDir: uaLoc.graphDir,
-          graphRel: uaLoc.graphRel
-        })
-      : null
     let knowledgeContext: string | null = null
     const knowledgeQuery = knowledgeDispatchQuery(title, finalDesc)
     if (knowledgeQuery) {
@@ -477,7 +484,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       tapdItem,
       designs,
       contracts,
-      uaContext,
       knowledgeContext,
       recordDispatch: false
     })
@@ -516,7 +522,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.apifoxStatus, () => apifoxToken.status())
   handle(Channels.apifoxSetToken, (token: string | null) => apifoxToken.set(token))
   const cnb = new CnbController(services)
-  const uaViewer = new UaViewerHost()
   handle(Channels.cnbStatus, () => cnbToken.status())
   handle(Channels.cnbSetToken, (token: string | null) => cnbToken.set(token))
   handle(Channels.cnbList, (projectId: string) => cnb.list(projectId))
@@ -528,141 +533,6 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     if (!vaultPath || !existsSync(vaultPath)) throw new AppError('VAULT_MISSING', '请先在设置中配置有效的 vault 路径')
     return vaultPath
   }
-  handle(Channels.uaGraphStatus, async (projectId: string) => {
-    const project = await registry.require(projectId)
-    const vaultPath = prefs.get().vaultPath
-    const loc = resolveProjectUaLocation(vaultPath, project)
-    if (loc.graphDir && vaultPath && existsSync(join(loc.graphDir, 'domain-graph.json'))) {
-      try {
-        exportDomainInteractionToVault({ vaultPath, project, graphDir: loc.graphDir, today: todayStamp() })
-      } catch {
-        // ignore
-      }
-    }
-    return {
-      hasGraph: loc.hasGraph,
-      location: loc.location,
-      dataDir: loc.dataDir,
-      graphRel: loc.graphRel,
-      hasRepoResidue: loc.hasRepoResidue,
-      summary: loc.graphDir ? readUaGraphSummaryFromDir(loc.graphDir) : null,
-      viewerUrl: uaViewer.runningUrl(projectId),
-      plugin: detectUaClaudePlugin()
-    }
-  })
-  handle(Channels.uaOpenDashboard, async (projectId: string) => {
-    const project = await registry.require(projectId)
-    const loc = resolveProjectUaLocation(prefs.get().vaultPath, project)
-    const url = await uaViewer.open(projectId, { graphDir: loc.graphDir, repoPath: project.repoPath })
-    await shell.openExternal(url)
-    return { url }
-  })
-  handle(Channels.uaStopDashboard, async (projectId: string) => {
-    await uaViewer.stop(projectId)
-    return null
-  })
-  handle(Channels.uaPrepareTerminal, async (projectId: string, mode?: 'code' | 'domain') => {
-    const vaultPath = requireVaultPath()
-    const project = await registry.require(projectId)
-    const target = projectVaultUaDir(vaultPath, project)
-    if (!target) throw new AppError('VAULT_MISSING', '无法解析项目在 Vault 中的目录')
-    stageVaultUaToRepo(target.dir, project.repoPath)
-    const plugin = detectUaClaudePlugin()
-    const helperPath = ensureUaSyncHelper()
-    const claudeCmd = mode === 'domain' ? plugin.claudeDomainCmd : plugin.claudeUnderstandCmd
-    const shellLine = buildUaTerminalLine({
-      claudeCmd,
-      helperPath,
-      repoPath: project.repoPath,
-      vaultUaDir: target.dir
-    })
-    return { shellLine, vaultRel: target.rel }
-  })
-  handle(Channels.uaSyncToVault, async (projectId: string) => {
-    const vaultPath = requireVaultPath()
-    const project = await registry.require(projectId)
-    const target = projectVaultUaDir(vaultPath, project)
-    if (!target) throw new AppError('VAULT_MISSING', '无法解析项目在 Vault 中的目录')
-    const { movedFiles, cleanedRepo } = syncRepoUaToVault(project.repoPath, target.dir)
-    if (existsSync(join(target.dir, 'domain-graph.json'))) {
-      try {
-        exportDomainInteractionToVault({ vaultPath, project, graphDir: target.dir, today: todayStamp() })
-      } catch {
-        // ignore doc export error during sync
-      }
-    }
-    return { vaultRel: target.rel, movedFiles, cleanedRepo }
-  })
-  handle(Channels.uaExportDomainDoc, async (projectId: string) => {
-    const vaultPath = requireVaultPath()
-    const project = await registry.require(projectId)
-    const loc = resolveProjectUaLocation(vaultPath, project)
-    if (!loc.graphDir) {
-      throw new AppError(
-        'UA_DOMAIN_MISSING',
-        '还没有生成业务域图谱。请先点「生成业务流程图」在终端运行 /understand-domain。'
-      )
-    }
-    const res = exportDomainInteractionToVault({
-      vaultPath,
-      project,
-      graphDir: loc.graphDir,
-      today: todayStamp()
-    })
-    await shell.openPath(res.htmlFullPath)
-    shell.showItemInFolder(res.htmlFullPath)
-    return res.htmlRel
-  })
-  handle(Channels.uaDiffImpact, async (projectId: string, paths: string[]) => {
-    const project = await registry.require(projectId)
-    const loc = resolveProjectUaLocation(prefs.get().vaultPath, project)
-    return analyzeUaDiffImpact(project.repoPath, Array.isArray(paths) ? paths : [], 12, {
-      graphDir: loc.graphDir,
-      graphRel: loc.graphRel
-    })
-  })
-  handle(Channels.uaVaultStatus, () => {
-    const plugin = detectUaClaudePlugin()
-    const vaultPath = prefs.get().vaultPath
-    if (!vaultPath || !existsSync(vaultPath)) {
-      return {
-        hasGraph: false,
-        location: null,
-        dataDir: null,
-        graphRel: null,
-        hasRepoResidue: false,
-        summary: null,
-        viewerUrl: null,
-        plugin
-      }
-    }
-    const graph = findUaGraph(vaultPath)
-    return {
-      hasGraph: Boolean(graph),
-      location: graph ? ('vault' as const) : null,
-      dataDir: graph?.dataDir ?? null,
-      graphRel: graph?.graphRel ?? null,
-      hasRepoResidue: false,
-      summary: graph ? readUaGraphSummary(vaultPath, graph.dataDir) : null,
-      viewerUrl: uaViewer.runningUrl('__vault__'),
-      plugin
-    }
-  })
-  handle(Channels.uaOpenVaultDashboard, async () => {
-    const vaultPath = requireVaultPath()
-    const graph = findUaGraph(vaultPath)
-    const url = await uaViewer.open('__vault__', {
-      graphDir: graph ? join(vaultPath, graph.dataDir) : null,
-      repoPath: vaultPath,
-      missingHint: '知识库还没有 UA 图谱。可在知识页点「在终端生成知识图谱」执行 /understand-knowledge .'
-    })
-    await shell.openExternal(url)
-    return { url }
-  })
-  handle(Channels.uaStopVaultDashboard, async () => {
-    await uaViewer.stop('__vault__')
-    return null
-  })
   handle(Channels.alignList, (key: string) => align.state(key))
   handle(Channels.alignAdd, (key: string, url: string) => align.add(key, url))
   handle(Channels.alignRefresh, (key: string, url: string) => align.refresh(key, url))
@@ -673,7 +543,8 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   const commitWriterRunner = new ReportWriterRunner({
     spawn: (command, args, cwd) => spawn(command, args, { cwd, windowsHide: true, stdio: 'pipe' }),
     kill: killTree,
-    timeoutMs: 90_000,
+    timeoutMs: 60_000,
+    failFastAuth: true,
     busyMessage: '正在生成提交信息，请稍候'
   })
   const writerFs = {
@@ -696,29 +567,52 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
     await git.discardFiles(await repoPath(id), Array.isArray(files) ? files : [])
     return null
   })
+  const isUnknownFlagError = (err: unknown) =>
+    err instanceof AppError &&
+    err.code === 'REPORT_WRITER_FAILED' &&
+    /(?:unknown option|unrecognized (?:option|flag|arguments?)|unexpected argument|invalid (?:option|flag)|error:\s*unknown flag)/i.test(
+      `${err.message}\n${err.detail ?? ''}`
+    )
+  handle(Channels.gitCancelGenerateCommitMsg, () => {
+    commitWriterRunner.cancel()
+    return null
+  })
   handle(Channels.gitGenerateCommitMsg, async (id: string, files: string[], writer?: ReportWriter) => {
     const path = await repoPath(id)
     const material = await git.commitMaterial(path, Array.isArray(files) ? files : [])
-    const prompt = buildCommitPrompt(material)
     const reportPrefs = prefs.get().report ?? {}
     const chosenWriter: ReportWriter =
       writer === 'claude' || writer === 'cursor' || writer === 'codex' ? writer : 'claude'
     const dir = await mkdtemp(join(tmpdir(), 'wb-commit-'))
     try {
-      const cmd = resolveWriter(
-        {
-          writer: chosenWriter,
-          claudePath: reportPrefs.claudePath,
-          cursorAgentPath: reportPrefs.cursorAgentPath,
-          codexPath: reportPrefs.codexPath,
-          workspace: chosenWriter === 'cursor' ? path : dir,
-          profile: 'fast'
-        },
-        process.env,
-        writerFs
-      )
-      const out = await commitWriterRunner.run(cmd, prompt, chosenWriter === 'cursor' ? path : dir, () => undefined)
-      return cleanCommitMessage(out)
+      return await suggestCommitMessage(material, async (prompt) => {
+        const resolveFor = (profile: 'fast' | 'report') =>
+          resolveWriter(
+            {
+              writer: chosenWriter,
+              claudePath: reportPrefs.claudePath,
+              cursorAgentPath: reportPrefs.cursorAgentPath,
+              codexPath: reportPrefs.codexPath,
+              workspace: dir,
+              profile
+            },
+            process.env,
+            writerFs
+          )
+        const fastCmd = resolveFor('fast')
+        try {
+          return await commitWriterRunner.run(fastCmd, prompt, dir, () => undefined)
+        } catch (err) {
+          if (!isUnknownFlagError(err)) throw err
+          // 参考 Orca：老版本 CLI 不认识加速参数时，自动退回基础参数重试一次
+          const fallbackCmd = resolveFor('report')
+          const safeArgs =
+            chosenWriter === 'cursor'
+              ? fallbackCmd.args.filter((arg) => arg !== '--trust')
+              : fallbackCmd.args
+          return commitWriterRunner.run({ ...fallbackCmd, args: safeArgs }, prompt, dir, () => undefined)
+        }
+      })
     } finally {
       void rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined)
     }
@@ -746,6 +640,33 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.gitFileDiff, async (id: string, rev: string, file: string) =>
     git.showFileDiff(await repoPath(id), rev, file)
   )
+
+  handle(Channels.filesList, async (id: string, dir?: string, showIgnored?: boolean) =>
+    listProjectDir(await repoPath(id), typeof dir === 'string' ? dir : '', { showIgnored: Boolean(showIgnored) })
+  )
+  handle(Channels.filesRead, async (id: string, path: string) =>
+    readProjectFile(await repoPath(id), typeof path === 'string' ? path : '')
+  )
+  handle(Channels.filesResolve, async (id: string, path: string) =>
+    (await resolveProjectEntry(await repoPath(id), typeof path === 'string' ? path : '')).full
+  )
+  handle(Channels.filesReveal, async (id: string, path: string) => {
+    const { full } = await resolveProjectEntry(await repoPath(id), typeof path === 'string' ? path : '')
+    shell.showItemInFolder(full)
+    return null
+  })
+  handle(Channels.filesOpenInCursor, async (id: string, path: string) => {
+    const { full } = await resolveProjectEntry(await repoPath(id), typeof path === 'string' ? path : '')
+    const args = process.platform === 'win32' ? ['--classic', `"${full}"`] : ['--classic', full]
+    const child = spawn('cursor', args, {
+      detached: true,
+      stdio: 'ignore',
+      shell: process.platform === 'win32'
+    })
+    child.on('error', () => undefined)
+    child.unref()
+    return null
+  })
 
   const parseTapdKey = (key: string | null): { id: string; kind: TapdKind } | null => {
     const m = key ? /^(story|bug|task):(\d+)$/.exec(key) : null
@@ -825,20 +746,11 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       }
       worktreeNote = await terminalTargets.prepare(repo, prepared ? { mode: 'bound' } : req.worktree, null, key)
     }
-    let body = appendAlign(
+    const body = appendAlign(
       dispatchDescription({ repoPath: workingPath, branch, branchNote: req.branchNote, worktreeNote, kind: item.kind, url: item.url, body: finalDesc }),
       aligned.designs,
       aligned.contracts
     )
-    const uaLoc = repo ? resolveProjectUaLocation(prefs.get().vaultPath, repo) : null
-    const uaContext =
-      repo && uaLoc?.graphDir
-        ? buildUaDispatchContext(repo.repoPath, `${req.title}\n${finalDesc}`, 6, {
-            graphDir: uaLoc.graphDir,
-            graphRel: uaLoc.graphRel
-          })
-        : null
-    if (uaContext) body = `${body.trim()}\n\n${uaContext}\n`
     const result = await multica.dispatch(req, body)
     if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
     return result
@@ -1180,19 +1092,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       const catalog = req.projectId ? await multica.localCatalog().catch(() => null) : null
       const mp = catalog?.projects.find((project) => project.id === req.projectId) ?? null
       const repo = mp?.repoId ? registry.cachedProjects().find((p) => p.id === mp.repoId) : undefined
-      const uaLoc = repo ? resolveProjectUaLocation(prefs.get().vaultPath, repo) : null
-      const uaContext =
-        repo && uaLoc?.graphDir
-          ? buildUaDispatchContext(repo.repoPath, `${title}\n${rawDesc}`, 6, {
-              graphDir: uaLoc.graphDir,
-              graphRel: uaLoc.graphRel
-            })
-          : null
-      const description = uaContext
-        ? `## 仓库\n\n\`${repo!.repoPath}\`\n\n## 描述\n\n${rawDesc}\n\n${uaContext}\n`
-        : repo
-          ? `## 仓库\n\n\`${repo.repoPath}\`\n\n## 描述\n\n${rawDesc}\n`
-          : rawDesc
+      const description = repo
+        ? `## 仓库\n\n\`${repo.repoPath}\`\n\n## 描述\n\n${rawDesc}\n`
+        : rawDesc
       const issue = await multica.createIssue({ title, description, projectId: req.projectId, agentId: req.agentId })
       if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
       return localTasks.markDispatched(req.id, issue.identifier)
@@ -1211,19 +1113,9 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
       const catalog = req.projectId ? await multica.localCatalog().catch(() => null) : null
       const mp = catalog?.projects.find((project) => project.id === req.projectId) ?? null
       const repo = mp?.repoId ? registry.cachedProjects().find((p) => p.id === mp.repoId) : undefined
-      const uaLoc = repo ? resolveProjectUaLocation(prefs.get().vaultPath, repo) : null
-      const uaContext =
-        repo && uaLoc?.graphDir
-          ? buildUaDispatchContext(repo.repoPath, `${title}\n${rawDesc}`, 6, {
-              graphDir: uaLoc.graphDir,
-              graphRel: uaLoc.graphRel
-            })
-          : null
-      const description = uaContext
-        ? `## 仓库\n\n\`${repo!.repoPath}\`\n\n## 描述\n\n${rawDesc}\n\n${uaContext}\n`
-        : repo
-          ? `## 仓库\n\n\`${repo.repoPath}\`\n\n## 描述\n\n${rawDesc}\n`
-          : rawDesc
+      const description = repo
+        ? `## 仓库\n\n\`${repo.repoPath}\`\n\n## 描述\n\n${rawDesc}\n`
+        : rawDesc
       const issue = await multica.createIssue({ title, description, projectId: req.projectId, agentId: req.agentId })
       if (req.agentId) prefs.update({ multica: { lastAgentId: req.agentId } })
       return todo.markDispatched(req.id, issue.identifier)
@@ -1263,9 +1155,26 @@ export function registerIpc({ services, hotkey, poller, report, knowledge, proje
   handle(Channels.shellBuffer, (id: string) => shells.buffer(id))
   shells.on('output', (event) => send(Events.shellOutput, event))
   shells.on('exit', (event) => send(Events.shellExit, event))
+  handle(Channels.agentProviders, () => agentChats.providers())
+  handle(Channels.agentOpen, (projectId: string, provider?: 'cursor' | 'acp' | 'claude' | 'codex', mode?: 'ask' | 'agent') =>
+    agentChats.open(projectId, provider, mode)
+  )
+  handle(Channels.agentList, () => agentChats.list())
+  handle(Channels.agentGet, (sessionId: string) => agentChats.get(sessionId))
+  handle(Channels.agentSend, (sessionId: string, text: string) => agentChats.send(sessionId, text))
+  handle(Channels.agentCancel, async (sessionId: string) => {
+    await agentChats.cancel(sessionId)
+    return null
+  })
+  handle(Channels.agentSetMode, (sessionId: string, mode: 'ask' | 'agent') => agentChats.setMode(sessionId, mode))
+  handle(Channels.agentClose, async (sessionId: string) => {
+    await agentChats.close(sessionId)
+    return null
+  })
+  agentChats.on('event', (event) => send(Events.agentEvent, event))
   app.on('will-quit', () => {
     shells.killAll()
-    uaViewer.killAll()
+    void agentChats.disposeAll()
   })
   release.on('changed', (job: ReleaseJob) => {
     if (job.action === 'upload' && job.status === 'ok' && job.upload) {

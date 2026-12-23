@@ -28,13 +28,15 @@ const api: WorkbenchApi = {
     worktrees: (id) => invoke(Channels.gitWorktrees, id),
     worktreeOverview: (id) => invoke(Channels.gitWorktreeOverview, id),
     createWorktree: (id, input) => invoke(Channels.gitCreateWorktree, id, input),
-    removeWorktree: (id, cwd) => invoke(Channels.gitRemoveWorktree, id, cwd),
+    removeWorktree: (id, cwd, options) => invoke(Channels.gitRemoveWorktree, id, cwd, options),
+    pruneWorktrees: (id) => invoke(Channels.gitPruneWorktrees, id),
     openWorktree: (id, cwd) => invoke(Channels.gitOpenWorktree, id, cwd),
     changes: (id) => invoke(Channels.gitChanges, id),
     diff: (id, path) => invoke(Channels.gitDiff, id, path),
     commit: (id, files, message) => invoke(Channels.gitCommit, id, files, message),
     discard: (id, files) => invoke(Channels.gitDiscard, id, files),
     generateCommitMsg: (id, files, writer) => invoke(Channels.gitGenerateCommitMsg, id, files, writer),
+    cancelGenerateCommitMsg: () => invoke(Channels.gitCancelGenerateCommitMsg),
     stashes: (id) => invoke(Channels.gitStashes, id),
     stashPush: (id, message) => invoke(Channels.gitStashPush, id, message),
     stashPop: (id, index) => invoke(Channels.gitStashPop, id, index),
@@ -44,6 +46,13 @@ const api: WorkbenchApi = {
     historyRefs: (id) => invoke(Channels.gitHistoryRefs, id),
     commitFiles: (id, rev) => invoke(Channels.gitCommitFiles, id, rev),
     fileDiff: (id, rev, file) => invoke(Channels.gitFileDiff, id, rev, file)
+  },
+  files: {
+    list: (id, dir, showIgnored) => invoke(Channels.filesList, id, dir, showIgnored),
+    read: (id, path) => invoke(Channels.filesRead, id, path),
+    reveal: (id, path) => invoke(Channels.filesReveal, id, path),
+    openInCursor: (id, path) => invoke(Channels.filesOpenInCursor, id, path),
+    resolve: (id, path) => invoke(Channels.filesResolve, id, path)
   },
   multica: {
     overview: (force) => invoke(Channels.multicaOverview, force),
@@ -112,18 +121,6 @@ const api: WorkbenchApi = {
     summary: () => invoke(Channels.cnbSummary),
     triggers: (projectId, branch) => invoke(Channels.cnbTriggers, projectId, branch),
     start: (projectId, branch, event) => invoke(Channels.cnbStart, projectId, branch, event)
-  },
-  ua: {
-    graphStatus: (projectId) => invoke(Channels.uaGraphStatus, projectId),
-    openDashboard: (projectId) => invoke(Channels.uaOpenDashboard, projectId),
-    stopDashboard: (projectId) => invoke(Channels.uaStopDashboard, projectId),
-    prepareTerminal: (projectId, mode) => invoke(Channels.uaPrepareTerminal, projectId, mode),
-    syncToVault: (projectId) => invoke(Channels.uaSyncToVault, projectId),
-    exportDomainDoc: (projectId) => invoke(Channels.uaExportDomainDoc, projectId),
-    diffImpact: (projectId, paths) => invoke(Channels.uaDiffImpact, projectId, paths),
-    vaultStatus: () => invoke(Channels.uaVaultStatus),
-    openVaultDashboard: () => invoke(Channels.uaOpenVaultDashboard),
-    stopVaultDashboard: () => invoke(Channels.uaStopVaultDashboard)
   },
   align: {
     list: (key) => invoke(Channels.alignList, key),
@@ -217,6 +214,16 @@ const api: WorkbenchApi = {
     restore: (id) => invoke(Channels.localTaskRestore, id),
     dispatch: (req) => invoke(Channels.localTaskDispatch, req)
   },
+  agent: {
+    providers: () => invoke(Channels.agentProviders),
+    open: (projectId, provider, mode) => invoke(Channels.agentOpen, projectId, provider, mode),
+    list: () => invoke(Channels.agentList),
+    get: (sessionId) => invoke(Channels.agentGet, sessionId),
+    send: (sessionId, text) => invoke(Channels.agentSend, sessionId, text),
+    cancel: (sessionId) => invoke(Channels.agentCancel, sessionId),
+    setMode: (sessionId, mode) => invoke(Channels.agentSetMode, sessionId, mode),
+    close: (sessionId) => invoke(Channels.agentClose, sessionId)
+  },
   on: {
     registryChanged: (cb) => subscribe(Events.registryChanged, cb),
     runnerOutput: (cb) => subscribe(Events.runnerOutput, cb),
@@ -241,7 +248,8 @@ const api: WorkbenchApi = {
     apifoxPage: (cb) => subscribe<{ url: string; title: string }>(Events.apifoxPage, cb),
     apifoxApi: (cb) => subscribe<ApifoxApiRef | null>(Events.apifoxApi, cb),
     assistantProgress: (cb) => subscribe(Events.assistantProgress, cb),
-    projectCloneProgress: (cb) => subscribe(Events.projectCloneProgress, cb)
+    projectCloneProgress: (cb) => subscribe(Events.projectCloneProgress, cb),
+    agentEvent: (cb) => subscribe(Events.agentEvent, cb)
   }
 }
 

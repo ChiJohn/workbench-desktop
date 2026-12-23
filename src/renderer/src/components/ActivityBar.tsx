@@ -33,16 +33,21 @@ export function ActivityBar({ taskCount }: Props) {
   const openedWorkspaces = useUi((s) => s.openedWorkspaces)
   const settingsOpen = useUi((s) => s.settingsOpen)
   const logOpen = useUi((s) => s.logOpen)
+  const logDock = useUi((s) => s.logDock)
+  const terminalDetached = useUi((s) => s.terminalDetached)
   const setLogOpen = useUi((s) => s.setLogOpen)
   const toggleWorkspace = useUi((s) => s.toggleWorkspace)
   const showOverview = useUi((s) => s.showOverview)
   const toggleSettings = useUi((s) => s.toggleSettings)
 
   const nav = { projectId, workspace, openedWorkspaces, settingsOpen }
+  const terminalVisible = logOpen && !(logDock === 'workspace' && settingsOpen && !terminalDetached)
+  const terminalInMain = terminalVisible && logDock === 'workspace' && !terminalDetached
+  const overviewActive = !terminalInMain && toolbarActive(nav, 'overview')
 
   const workspaceTip = (id: WorkspaceId) => {
     const label = WORKSPACE_LABELS[id]
-    if (toolbarActive(nav, id)) return `收起「${label}」面板（后台保持状态）`
+    if (!terminalInMain && toolbarActive(nav, id)) return `收起「${label}」面板（后台保持状态）`
     if (isWorkspaceOpened(nav, id)) return `切换到已打开的「${label}」面板`
     return `打开「${label}」面板`
   }
@@ -51,17 +56,17 @@ export function ActivityBar({ taskCount }: Props) {
     <aside className="activity-bar" aria-label="工作区导航">
       <button
         type="button"
-        className={`activity-btn${toolbarActive(nav, 'overview') ? ' active' : ''}`}
+        className={`activity-btn${overviewActive ? ' active' : ''}`}
         title="总览"
         aria-label="总览"
-        aria-pressed={toolbarActive(nav, 'overview')}
+        aria-pressed={overviewActive}
         onClick={showOverview}
       >
         <IconOverview size={17} />
       </button>
 
       {WORKSPACE_ITEMS.map(({ id, Icon }) => {
-        const active = toolbarActive(nav, id)
+        const active = !terminalInMain && toolbarActive(nav, id)
         const opened = !active && isWorkspaceOpened(nav, id)
         return (
           <button
@@ -85,12 +90,12 @@ export function ActivityBar({ taskCount }: Props) {
 
       <button
         type="button"
-        className={`activity-btn${logOpen ? ' active-soft' : ''}`}
-        title={logOpen ? '收起终端与日志（Ctrl+`）' : '展开终端与日志（Ctrl+`）'}
+        className={`activity-btn${terminalVisible ? ' active-soft' : ''}`}
+        title={terminalVisible ? '收起终端与日志（Ctrl+`）' : '展开终端与日志（Ctrl+`）'}
         aria-label="终端与日志"
-        aria-pressed={logOpen}
+        aria-pressed={terminalVisible}
         onClick={() => {
-          if (!focusDetachedTerminal()) setLogOpen(!logOpen)
+          if (!focusDetachedTerminal()) setLogOpen(!terminalVisible)
         }}
       >
         <IconTerminal size={17} />

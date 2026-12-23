@@ -9,6 +9,38 @@ export interface DiffRow {
   rightNo?: number
 }
 
+export interface DiffNote {
+  id: string
+  file: string
+  side: 'left' | 'right'
+  line: number
+  code: string
+  comment: string
+}
+
+/** 将行内 diff 批注整理成适合发给 Multica 或终端 AI 的结构化意见。 */
+export function formatDiffNotes(notes: readonly DiffNote[]): string {
+  if (!notes.length) return ''
+  const byFile = new Map<string, DiffNote[]>()
+  for (const note of notes) {
+    const list = byFile.get(note.file) ?? []
+    list.push(note)
+    byFile.set(note.file, list)
+  }
+  const sections: string[] = ['审查批注：']
+  for (const [file, list] of byFile) {
+    sections.push(`- ${file}`)
+    const sorted = [...list].sort((a, b) => a.line - b.line || a.side.localeCompare(b.side))
+    for (const item of sorted) {
+      const sideLabel = item.side === 'left' ? '旧' : '新'
+      const snippet = item.code.trim()
+      const ref = snippet ? `（\`${snippet.length > 80 ? `${snippet.slice(0, 77)}…` : snippet}\`）` : ''
+      sections.push(`  - L${item.line} [${sideLabel}]：${item.comment.trim()}${ref}`)
+    }
+  }
+  return sections.join('\n')
+}
+
 const MAX_ROWS = 2000
 
 function fileName(line: string): string {

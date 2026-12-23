@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 /** 这些层画在工作台页面里。独立页面永远压在最上面，所以重叠时把独立页面让开。助手和便利贴用自己的小窗口，不在这里。 */
 const LAUNCH_OPTIONS = '.shell-launch-options'
-const ABOVE_PANEL = `.modal-mask, .settings-layer, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown, ${LAUNCH_OPTIONS}[open] .shell-launch-menu`
+const ABOVE_PANEL = `.modal-mask, .settings-layer, .toast, .log-panel.dock-maximized.open, .ai-terminal-pop, .dropdown, .orca-more-menu, .orca-add-menu, .orca-git-more-menu, .orca-wt-menu, ${LAUNCH_OPTIONS}[open] .shell-launch-menu`
 
 interface ViewBox {
   x: number

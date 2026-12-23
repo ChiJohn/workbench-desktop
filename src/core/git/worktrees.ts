@@ -25,6 +25,7 @@ export function parseWorktreeList(porcelain: string): GitWorktree[] {
     if (line.startsWith('branch ')) current.branch = line.slice('branch '.length).replace(/^refs\/heads\//, '')
     else if (line === 'detached') current.detached = true
     else if (line === 'bare') current.bare = true
+    else if (line === 'prunable' || line.startsWith('prunable ')) current.prunable = true
   }
   flush()
   return trees.filter((tree) => !tree.bare)

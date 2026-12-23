@@ -94,11 +94,11 @@ describe('workspace navigation', () => {
     expect(toggleWorkspace(covered, 'knowledge').workspace).toBe('knowledge')
   })
 
-  it('focuses a project and leaves the workspace open', () => {
+  it('focuses a project and closes the active workspace while keeping opened tabs warm', () => {
     const open = openWorkspace(base, 'tasks')
     expect(focusProject(open, 'repo-b')).toEqual({
       projectId: 'repo-b',
-      workspace: 'tasks',
+      workspace: null,
       openedWorkspaces: ['tasks'],
       settingsOpen: false
     })
@@ -108,24 +108,34 @@ describe('workspace navigation', () => {
     expect(focusProject({ ...base, settingsOpen: true }, 'repo-b').settingsOpen).toBe(false)
   })
 
-  it('keeps the workspace when the selected project is clicked again', () => {
+  it('closes the workspace and reveals the project when the selected project is clicked', () => {
     const open = openWorkspace(base, 'multica')
-    expect(clickProject(open, 'repo-a')).toEqual(open)
-  })
-
-  it('keeps the workspace when a different project is clicked', () => {
-    const open = openWorkspace(base, 'multica')
-    expect(clickProject(open, 'repo-b')).toEqual({
-      projectId: 'repo-b',
-      workspace: 'multica',
+    expect(clickProject(open, 'repo-a')).toEqual({
+      projectId: 'repo-a',
+      workspace: null,
       openedWorkspaces: ['multica'],
       settingsOpen: false
     })
   })
 
-  it('closes settings and keeps the workspace when the selected project is clicked', () => {
+  it('switches to the clicked project and closes the workspace when a different project is clicked', () => {
+    const open = openWorkspace(base, 'multica')
+    expect(clickProject(open, 'repo-b')).toEqual({
+      projectId: 'repo-b',
+      workspace: null,
+      openedWorkspaces: ['multica'],
+      settingsOpen: false
+    })
+  })
+
+  it('closes settings and workspace when the selected project is clicked', () => {
     const covered: WorkspaceNav = { projectId: 'repo-a', workspace: 'tasks', openedWorkspaces: ['tasks'], settingsOpen: true }
-    expect(clickProject(covered, 'repo-a')).toEqual({ ...covered, settingsOpen: false })
+    expect(clickProject(covered, 'repo-a')).toEqual({
+      projectId: 'repo-a',
+      workspace: null,
+      openedWorkspaces: ['tasks'],
+      settingsOpen: false
+    })
   })
 
   it('leaves the nav alone when the selected project is clicked with nothing else open', () => {

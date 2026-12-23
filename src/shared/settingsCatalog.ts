@@ -1,4 +1,4 @@
-export type SettingsGroupId = 'general' | 'hotkeys' | 'integrations' | 'ai' | 'workflow'
+export type SettingsGroupId = 'general' | 'repos' | 'hotkeys' | 'integrations' | 'ai' | 'workflow'
 
 export interface SettingsGroup {
   id: SettingsGroupId
@@ -25,6 +25,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     label: '基础与路径',
     description: 'Vault、目录、终端、工具、备份与仓库映射',
     keywords: '基础 路径 vault obsidian 代码目录 终端 开机 自启 微信 备份 恢复 收藏 仓库映射 general path backup'
+  },
+  {
+    id: 'repos',
+    label: '仓库',
+    description: '管理项目默认打开方式、Apifox 地址、小程序目录、Worktree 与编辑/移除',
+    keywords: '仓库 项目 worktree apifox 小程序 打开方式 编辑 移除 repo miniprogram opener'
   },
   {
     id: 'hotkeys',
@@ -61,6 +67,9 @@ export const SETTINGS_TARGETS: readonly SettingsTarget[] = [
   { id: 'settings-restore', group: 'general', title: '从 Vault 恢复偏好配置', keywords: '备份 恢复 backup prefs 迁移' },
   { id: 'settings-links', group: 'general', title: '收藏入口', keywords: '收藏 书签 快速链接 bookmarks' },
   { id: 'settings-repos', group: 'general', title: '仓库映射', keywords: '仓库 映射 项目 注册表 项目.md' },
+
+  // 仓库
+  { id: 'settings-repos-list', group: 'repos', title: '仓库配置与 Worktree 管理', keywords: '仓库 项目 worktree apifox 小程序 打开方式 编辑 移除 repo' },
 
   // 快捷键
   { id: 'settings-window-hotkey', group: 'hotkeys', title: '唤起窗口快捷键', keywords: '快捷键 热键 唤起 窗口 托盘 hotkey shortcut' },

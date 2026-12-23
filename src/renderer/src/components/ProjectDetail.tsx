@@ -1,23 +1,21 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { StatusMap } from '../../../shared/ipc'
-import type { OpenerKind, Prefs, Project, TapdItem } from '../../../shared/types'
+import type { OpenerKind, Prefs, Project } from '../../../shared/types'
 import { isCompanyApifoxUrl } from '../../../shared/apifoxWeb'
 import { multicaProjectPage } from '../../../shared/multicaWeb'
 import { api, unwrap } from '../api'
 import { openInteractiveShell } from '../openShell'
 import { TYPE_LABELS } from '../format'
-import { openWith, qk, useMulticaWebProjects, useSavePrefs } from '../queries'
+import { openRemote, openWith, qk, useMulticaWebProjects, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
 import { CollapsibleCard } from './CollapsibleCard'
 import { ReleaseCard } from './ReleaseCard'
 import { RepoAgentCard } from './RepoAgentCard'
 import { CnbCard } from './CnbCard'
-import { UaCard } from './UaCard'
 import { ScriptList } from './ScriptList'
-import { ProjectGitCard } from './ProjectGitCard'
-import { IconTerminal } from './Icons'
+import { IconBranch, IconTerminal } from './Icons'
 
 const OPENER_LABELS: Record<OpenerKind, string> = {
   cursor: 'Cursor IDE',
@@ -26,27 +24,13 @@ const OPENER_LABELS: Record<OpenerKind, string> = {
   wechat: '微信开发者工具'
 }
 
-async function openRemote(projectId: string) {
-  try {
-    const url = await unwrap(api.git.remoteWeb(projectId))
-    if (!url) {
-      toast.error(new Error('这个仓库没有可打开的远程地址'), '打开失败')
-      return
-    }
-    await unwrap(api.app.openExternal(url))
-  } catch (e) {
-    toast.error(e, '打开失败')
-  }
-}
-
 interface Props {
   project: Project
   status?: StatusMap
   prefs?: Prefs
-  tasks?: TapdItem[]
 }
 
-export function ProjectDetail({ project, status, prefs, tasks }: Props) {
+export function ProjectDetail({ project, status, prefs }: Props) {
   const savePrefs = useSavePrefs()
   const qc = useQueryClient()
   const clearProject = useUi((s) => s.clearProject)
@@ -93,19 +77,37 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
           </button>
         </div>
       </div>
-      <div className="repo-path mono">{project.repoPath}</div>
+      <div className="project-meta-line">
+        <span className="repo-path mono">{project.repoPath}</span>
+        {project.available && r?.ok && (
+          <button
+            type="button"
+            className="project-branch-chip mono"
+            title="打开右侧 Git / 改动抽屉（Ctrl+Shift+G）"
+            onClick={() => useUi.getState().setContextTab('changes')}
+          >
+            <IconBranch size={12} />
+            <span>{r.data.branch ?? 'detached'}</span>
+            {r.data.upstream && (
+              <span className="muted">
+                ↑{r.data.ahead}
+                <span className={r.data.behind ? ' error-text' : ''}> ↓{r.data.behind}</span>
+              </span>
+            )}
+            {r.data.changes > 0 && <span className="project-branch-dirty">改动 {r.data.changes}</span>}
+          </button>
+        )}
+      </div>
       {project.note && <div className="hint">{project.note}</div>}
 
       {!project.available ? (
         <div className="card error-text">项目不可用：{project.unavailableReason}</div>
       ) : (
         <>
-          <ProjectShortcuts project={project} prefs={prefs} tasks={tasks} openers={openers} />
+          <ProjectShortcuts project={project} prefs={prefs} openers={openers} />
 
           <div className="project-detail-grid">
             <div className="project-detail-main">
-              <ProjectGitCard project={project} repoStatus={r} />
-
               {project.type === 'miniapp' && (
                 <CollapsibleCard storageKey="release" title="小程序发版">
                   <ReleaseCard key={project.id} project={project} prefs={prefs} />
@@ -118,15 +120,9 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
             </div>
 
             <div className="project-detail-side">
-              <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
-
               <RepoAgentCard project={project} />
 
-              <UaCard
-                projectId={project.id}
-                available={project.available}
-                headCommit={r?.ok ? (r.data.lastCommit?.hash ?? null) : null}
-              />
+              <CnbCard projectId={project.id} branch={r?.ok ? r.data.branch : null} />
             </div>
           </div>
         </>
@@ -135,7 +131,7 @@ export function ProjectDetail({ project, status, prefs, tasks }: Props) {
   )
 }
 
-function ProjectShortcuts({ project, prefs, tasks, openers }: Props & { openers: OpenerKind[] }) {
+function ProjectShortcuts({ project, prefs, openers }: Props & { openers: OpenerKind[] }) {
   const save = useSavePrefs()
   const webUrl = prefs?.multica?.webUrl
   const multica = useMulticaWebProjects(webUrl)
@@ -144,10 +140,6 @@ function ProjectShortcuts({ project, prefs, tasks, openers }: Props & { openers:
   const [linkDraft, setLinkDraft] = useState<string | null>(null)
   const [openingTerminal, setOpeningTerminal] = useState(false)
   const [lookupBusy, setLookupBusy] = useState(false)
-  const tapd = tasks?.filter((item) => {
-    const mapped = item.iterationId ? prefs?.tapd?.iterationRepos?.[item.iterationId] : prefs?.tapd?.itemRepos?.[item.key]
-    return mapped === project.id
-  }) ?? []
 
   const refreshLookup = async () => {
     setLookupBusy(true)
@@ -192,20 +184,6 @@ function ProjectShortcuts({ project, prefs, tasks, openers }: Props & { openers:
           {lookupBusy ? '扫描中…' : '更新检索'}
         </button>
       </div>
-      {tapd.length > 0 && (
-        <details>
-          <summary>TAPD · {tapd.length} 条关联任务</summary>
-          <div className="shortcut-task-links">
-            {tapd.map((item) => (
-              <button key={item.key} type="button" className="attention-row" onClick={() => {
-                useUi.getState().openWorkspace('tasks')
-                useUi.getState().setTaskKey(item.key)
-              }}><span className="ellipsis" title={item.title}>{item.title}</span></button>
-            ))}
-          </div>
-        </details>
-      )}
-      {!!repoPrefs?.favoriteScripts?.length && <ScriptList projectId={project.id} prefs={prefs} favoritesOnly />}
       <div className="project-shortcut-config">
         {linkDraft === null ? (
           <button className="btn btn-small btn-ghost" type="button" onClick={() => setLinkDraft(repoPrefs?.apifoxUrl ?? '')}>

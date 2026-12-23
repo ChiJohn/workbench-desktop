@@ -45,7 +45,7 @@ function StepBar({ job }: { job: ReleaseJob }) {
   const showLog = (runId?: string) => {
     if (!runId) return
     useRuns.getState().setActive(runId)
-    useUi.getState().setLogOpen(true)
+    useUi.getState().setLogTab({ kind: 'run', id: runId })
   }
   return (
     <div className="release-steps">
@@ -79,7 +79,11 @@ export function ReleaseCard({ project, prefs }: { project: Project; prefs?: Pref
   if (info.isError) return <p className="error-text">{info.error.message}</p>
 
   const data = info.data
-  const current = choice ?? defaultChoice(data)
+  const validChoice =
+    choice !== null &&
+    (choice.kind === 'skip' ||
+      (choice.kind === 'npm' ? data.native : !data.native && data.envs.some((e) => e.script === choice.script)))
+  const current = validChoice ? choice : defaultChoice(data)
   const running = job?.status === 'running'
   const options: BuildChoice[] = [
     ...(data.native

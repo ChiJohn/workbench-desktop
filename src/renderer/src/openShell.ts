@@ -4,7 +4,7 @@ import { useShells } from './stores/shells'
 import { toast } from './stores/toast'
 import { useUi } from './stores/ui'
 import { defaultShellKind } from './terminalPanel'
-import { ensureTerminal } from './terminals'
+import { ensureTerminal, focusTerminal } from './terminals'
 
 export async function openInteractiveShell(
   projectId: string | null,
@@ -15,8 +15,13 @@ export async function openInteractiveShell(
     const session = await unwrap(api.shell.open(projectId, size.cols, size.rows, kind))
     ensureTerminal(session.id, true)
     useShells.getState().upsert(session)
-    useUi.getState().setLogTab({ kind: 'shell', id: session.id })
-    useUi.getState().setLogOpen(true)
+    useUi.getState().openTab({
+      kind: 'terminal',
+      title: session.title || '终端',
+      shellId: session.id,
+      projectId
+    })
+    requestAnimationFrame(() => focusTerminal(session.id))
     return true
   } catch (error) {
     toast.error(error, '终端没有打开')

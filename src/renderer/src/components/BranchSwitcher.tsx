@@ -70,12 +70,19 @@ export function BranchSwitcher({ projectId, projectName, branch }: Props) {
 
   return (
     <div className="branch-switcher" ref={ref}>
-      <button className="btn mono" type="button" disabled={action.isPending} onClick={() => setOpen(!open)}>
-        {action.isPending ? '切换中…' : (branch ?? '(detached)')} ▾
+      <button
+        className="btn mono branch-trigger"
+        type="button"
+        disabled={action.isPending}
+        title={branch ?? undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="branch-trigger-label">{action.isPending ? '切换中…' : (branch ?? '(detached)')}</span>
+        <span className="branch-trigger-caret">▾</span>
       </button>
       {branch && (
         <button
-          className="btn btn-small btn-ghost"
+          className="btn btn-small btn-ghost branch-copy-inline-btn"
           type="button"
           title={`复制分支名：${branch}`}
           onClick={() => void copyBranchName(branch)}

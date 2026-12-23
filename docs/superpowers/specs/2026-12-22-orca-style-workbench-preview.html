@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="warm">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Workbench · Orca 风格交互预览</title>
+<style>
+:root,
+:root[data-theme='warm'] {
+  --bg: #f8f7f4;
+  --bg-rail: #efece6;
+  --bg-chrome: #f4f2ed;
+  --bg-elev: #ffffff;
+  --bg-inset: #eceae4;
+  --bg-hover: rgba(28, 25, 23, 0.055);
+  --bg-active: rgba(184, 85, 30, 0.11);
+  --border: rgba(28, 25, 23, 0.09);
+  --border-strong: rgba(28, 25, 23, 0.17);
+  --text: #292524;
+  --text-title: #1c1917;
+  --text-dim: #78716c;
+  --accent: #b8551e;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(184, 85, 30, 0.11);
+  --green: #1e7e52;
+  --yellow: #b46d10;
+  --red: #c53636;
+  --diff-add-fg: #186640;
+  --diff-add-bg: rgba(30, 126, 82, 0.11);
+  --diff-del-fg: #b42b2b;
+  --diff-del-bg: rgba(197, 54, 54, 0.1);
+  --term-bg: #f6f4ef;
+  --term-text: #292524;
+  --term-dim: #78716c;
+  --backdrop: rgba(28, 25, 23, 0.34);
+  --shadow: 0 8px 28px rgba(28, 25, 23, 0.12);
+  --radius: 8px;
+  --mono: 'Cascadia Code', Consolas, 'Microsoft YaHei UI', monospace;
+  color-scheme: light;
+}
+:root[data-theme='obsidian'] {
+  --bg: #0b0c10;
+  --bg-rail: #090a0e;
+  --bg-chrome: #111319;
+  --bg-elev: #161922;
+  --bg-inset: #0e1016;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(94, 168, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #cfd6e3;
+  --text-title: #f4f6fb;
+  --text-dim: #7b8498;
+  --accent: #5ea8ff;
+  --accent-fg: #0b1220;
+  --accent-soft: rgba(94, 168, 255, 0.14);
+  --green: #4ec990;
+  --yellow: #e5b54c;
+  --red: #f06e6e;
+  --diff-add-fg: #7dd9ac;
+  --diff-add-bg: rgba(78, 201, 144, 0.12);
+  --diff-del-fg: #f29d97;
+  --diff-del-bg: rgba(240, 110, 110, 0.12);
+  --term-bg: #0c0e14;
+  --term-text: #d6deeb;
+  --term-dim: #6e788e;
+  --backdrop: rgba(4, 6, 9, 0.62);
+  --shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 13px/1.45 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+.mono { font-family: var(--mono); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--text-dim); }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* App shell: 极简顶条 + 三栏（无 ActivityBar） */
+.app {
+  display: grid;
+  grid-template-rows: 40px 1fr;
+  grid-template-columns: var(--sidebar-w, 238px) 1fr var(--inspector-w, 296px);
+  grid-template-areas:
+    "top top top"
+    "side main right";
+  height: 100vh;
+}
+.app.side-collapsed { --sidebar-w: 0px; }
+.app.right-hidden { --inspector-w: 0px; }
+.app.side-collapsed .sidebar,
+.app.right-hidden .inspector { display: none; }
+
+/* Topbar */
+.topbar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-weight: 600; color: var(--text-title); padding: 4px 7px; border-radius: 6px;
+}
+.brand:hover { background: var(--bg-hover); }
+.brand-mark {
+  width: 18px; height: 18px; border-radius: 5px; background: var(--accent);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3.5px;
+}
+.brand-mark i { display: block; background: var(--accent-fg); border-radius: 1px; }
+.crumb { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; min-width: 0; }
+.crumb strong { color: var(--text-title); font-weight: 500; }
+.top-center { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.cmd-trigger {
+  width: min(380px, 100%);
+  height: 27px;
+  display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  border-radius: 7px; background: var(--bg-inset); border: 1px solid var(--border);
+  color: var(--text-dim); font-size: 12px;
+}
+.cmd-trigger:hover { border-color: var(--border-strong); color: var(--text); }
+.kbd {
+  margin-left: auto; font-family: var(--mono); font-size: 10.5px; padding: 1px 5px;
+  border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-dim);
+}
+.top-right { display: flex; align-items: center; gap: 4px; }
+.icon-btn {
+  height: 27px; min-width: 27px; padding: 0 6px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  color: var(--text-dim); font-size: 12px;
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text-title); }
+.icon-btn.active { background: var(--bg-active); color: var(--accent); }
+.sep { width: 1px; height: 15px; background: var(--border); margin: 0 3px; }
+.pill-switch {
+  display: inline-flex; padding: 2px; border-radius: 7px; background: var(--bg-inset); border: 1px solid var(--border);
+}
+.pill-switch button { font-size: 11.5px; padding: 2px 8px; border-radius: 5px; color: var(--text-dim); }
+.pill-switch button.on { background: var(--bg-elev); color: var(--text-title); font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+/* Sidebar */
+.sidebar {
+  grid-area: side;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0; position: relative;
+}
+.side-top { padding: 8px 8px 6px; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--border); }
+.nav-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 6px;
+  color: var(--text); text-align: left; width: 100%; font-size: 12.5px;
+}
+.nav-row:hover { background: var(--bg-hover); }
+.nav-row.active { background: var(--bg-active); color: var(--accent); font-weight: 500; }
+.nav-badge {
+  margin-left: auto; font-size: 10.5px; padding: 0 6px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
+}
+.side-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px 4px; font-size: 11px; font-weight: 600; color: var(--text-dim); letter-spacing: .02em;
+}
+.side-scroll { flex: 1; overflow-y: auto; padding: 0 6px 8px; min-height: 0; }
+.group-label { padding: 8px 8px 3px; font-size: 10.5px; color: var(--text-dim); font-weight: 600; }
+.proj-head {
+  display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 6px;
+  color: var(--text-title); font-size: 12.5px; font-weight: 500;
+}
+.proj-head:hover { background: var(--bg-hover); }
+.proj-arrow { width: 16px; height: 18px; display: grid; place-items: center; color: var(--text-dim); font-size: 10px; }
+.wt-list { padding-left: 14px; display: flex; flex-direction: column; gap: 1px; margin-bottom: 3px; }
+.wt-row {
+  display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px;
+  font-size: 12px; color: var(--text); position: relative;
+}
+.wt-row:hover { background: var(--bg-hover); }
+.wt-row.active { background: var(--bg-active); color: var(--accent); font-weight: 500; }
+.wt-btn { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.dot.ok { background: var(--green); }
+.dot.warn { background: var(--yellow); }
+.dot.err { background: var(--red); }
+.chip-ai {
+  font-size: 10px; padding: 0 4px; border-radius: 4px; font-weight: 600;
+  background: rgba(30,126,82,.14); color: var(--green);
+}
+.chip-run { font-size: 10px; color: var(--accent); }
+.wt-quick-term {
+  opacity: 0; font-size: 11px; padding: 1px 5px; border-radius: 4px; color: var(--text-dim);
+  border: 1px solid transparent;
+}
+.wt-row:hover .wt-quick-term { opacity: 1; }
+.wt-quick-term:hover { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text-title); }
+.side-bottom {
+  border-top: 1px solid var(--border); padding: 7px 8px; display: flex; align-items: center; gap: 4px; position: relative;
+}
+.side-bottom .btn-add { flex: 1; justify-content: flex-start; gap: 6px; padding: 5px 8px; border-radius: 6px; font-size: 12px; color: var(--text); }
+.side-bottom .btn-add:hover { background: var(--bg-hover); }
+.more-pop {
+  position: absolute; bottom: 44px; right: 8px; width: 168px;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 9px;
+  box-shadow: var(--shadow); padding: 5px; z-index: 40;
+}
+.menu-item {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 9px;
+  border-radius: 6px; font-size: 12.5px; text-align: left; color: var(--text);
+}
+.menu-item:hover { background: var(--bg-hover); color: var(--text-title); }
+
+/* Main Stage with Split Panes */
+.main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); position: relative; }
+.panes { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.panes.col { flex-direction: column; }
+.pane {
+  flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  border: 1px solid transparent;
+}
+.panes.split .pane.focused { border-color: rgba(184, 85, 30, 0.28); }
+:root[data-theme='obsidian'] .panes.split .pane.focused { border-color: rgba(94, 168, 255, 0.35); }
+.split-handle {
+  width: 4px; background: var(--border); cursor: col-resize; flex-shrink: 0; transition: background .15s;
+}
+.panes.col .split-handle { width: auto; height: 4px; cursor: row-resize; }
+.split-handle:hover { background: var(--accent); }
+
+.tabbar {
+  height: 36px; display: flex; align-items: center; gap: 2px; padding: 0 6px;
+  background: var(--bg-chrome); border-bottom: 1px solid var(--border); min-width: 0;
+}
+.tabs-scroll { display: flex; align-items: center; gap: 2px; flex: 1; overflow-x: auto; min-width: 0; scrollbar-width: none; }
+.tabs-scroll::-webkit-scrollbar { display: none; }
+.tab {
+  height: 27px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 9px;
+  border-radius: 6px; font-size: 12px; color: var(--text-dim); max-width: 190px; flex-shrink: 0;
+  border: 1px solid transparent;
+}
+.tab:hover { background: var(--bg-hover); color: var(--text); }
+.tab.active { background: var(--bg-elev); color: var(--text-title); border-color: var(--border); font-weight: 500; }
+.tab-kind { font-size: 11px; opacity: .75; }
+.tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-act {
+  width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+  font-size: 11px; color: var(--text-dim); opacity: 0;
+}
+.tab:hover .tab-act, .tab.active .tab-act { opacity: .8; }
+.tab-act:hover { opacity: 1 !important; background: var(--bg-hover); color: var(--text-title); }
+.tabbar-actions { display: flex; align-items: center; gap: 2px; margin-left: 4px; position: relative; }
+.add-menu {
+  position: absolute; top: 32px; right: 0; width: 176px;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 9px;
+  box-shadow: var(--shadow); padding: 5px; z-index: 40;
+}
+.pane-body { flex: 1; overflow-y: auto; min-height: 0; background: var(--bg); }
+
+/* Right Inspector */
+.inspector {
+  grid-area: right; background: var(--bg-rail); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.insp-tabs { display: flex; padding: 6px 8px; gap: 3px; border-bottom: 1px solid var(--border); background: var(--bg-chrome); }
+.insp-tab { flex: 1; padding: 4px 6px; border-radius: 6px; font-size: 12px; color: var(--text-dim); font-weight: 500; }
+.insp-tab:hover { background: var(--bg-hover); color: var(--text); }
+.insp-tab.active { background: var(--bg-elev); color: var(--text-title); box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.insp-body { flex: 1; overflow-y: auto; padding: 10px; min-height: 0; }
+.insp-row {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 7px; border-radius: 6px;
+  font-size: 12px; text-align: left;
+}
+.insp-row:hover { background: var(--bg-hover); }
+.git-badge { margin-left: auto; font-family: var(--mono); font-size: 11px; font-weight: 700; }
+.git-badge.M { color: var(--yellow); }
+.git-badge.A { color: var(--green); }
+.git-badge.D { color: var(--red); }
+
+/* Orca-style Git Source Control Panel */
+.git-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.git-head {
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--border); position: relative;
+}
+.git-branch-btn {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex: 1;
+  padding: 4px 7px; border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border);
+  font-size: 12px; color: var(--text-title); font-weight: 500;
+}
+.git-branch-btn:hover { border-color: var(--border-strong); }
+.git-sync-chip { font-size: 10.5px; color: var(--text-dim); margin-left: auto; flex-shrink: 0; }
+.git-sync-chip .warn { color: var(--yellow); }
+.git-head-btns { display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; }
+.git-head-btns .icon-btn { height: 24px; min-width: 24px; padding: 0 4px; font-size: 12px; }
+.git-more-menu {
+  position: absolute; top: 38px; right: 8px; width: 176px; z-index: 45;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 9px;
+  box-shadow: var(--shadow); padding: 5px;
+}
+.git-commit-box {
+  padding: 9px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px;
+  background: var(--bg-chrome);
+}
+.git-commit-input {
+  width: 100%; min-height: 54px; resize: vertical; padding: 7px 9px; border-radius: 7px;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); color: var(--text-title);
+  font: inherit; font-size: 12px; line-height: 1.45; outline: none;
+}
+.git-commit-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.git-commit-bar { display: flex; align-items: center; gap: 5px; }
+.git-ai-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg-elev); color: var(--text); font-size: 11.5px;
+}
+.git-ai-btn:hover { border-color: var(--accent); color: var(--accent); }
+.git-writer-sel {
+  padding: 3px 5px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elev);
+  color: var(--text-dim); font-size: 11px; max-width: 78px;
+}
+.git-commit-submit { margin-left: auto; padding: 4px 10px; font-size: 11.5px; }
+.git-all-changes {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 8px 10px 4px; padding: 6px 9px; border-radius: 7px;
+  background: var(--bg-elev); border: 1px solid var(--border); font-size: 12px; font-weight: 500;
+  color: var(--text-title);
+}
+.git-all-changes:hover { border-color: var(--accent); color: var(--accent); }
+.git-all-changes .stats { font-family: var(--mono); font-size: 11px; font-weight: 500; display: inline-flex; gap: 5px; }
+.stat-add { color: var(--green); }
+.stat-del { color: var(--red); }
+.git-list-scroll { flex: 1; overflow-y: auto; padding: 4px 6px 10px; min-height: 0; }
+.git-sec-head {
+  display: flex; align-items: center; gap: 5px; padding: 6px 6px 3px; width: 100%;
+  font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: none;
+}
+.git-sec-head:hover { color: var(--text-title); }
+.git-sec-act { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .12s; }
+.git-sec-head:hover .git-sec-act, .git-sec-wrap:hover .git-sec-act { opacity: 1; }
+.git-sec-act button { font-size: 11px; padding: 1px 5px; border-radius: 4px; color: var(--text-dim); }
+.git-sec-act button:hover { background: var(--bg-hover); color: var(--text-title); }
+.git-file-row {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px;
+  font-size: 12px; cursor: pointer; position: relative;
+}
+.git-file-row:hover { background: var(--bg-hover); }
+.git-file-row.selected { background: var(--bg-active); }
+.git-file-row input[type="checkbox"] { margin: 0; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+.git-file-name { color: var(--text-title); font-weight: 500; flex-shrink: 0; max-width: 128px; }
+.git-file-dir { color: var(--text-dim); font-size: 11px; flex: 1; min-width: 0; }
+.git-row-hover { display: none; align-items: center; gap: 2px; flex-shrink: 0; }
+.git-file-row:hover .git-row-hover { display: inline-flex; }
+.git-file-row:hover .git-file-badge-wrap { display: none; }
+.git-mini-btn {
+  width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center;
+  font-size: 11px; color: var(--text-dim);
+}
+.git-mini-btn:hover { background: var(--bg-elev); color: var(--text-title); }
+.git-mini-btn.danger:hover { color: var(--red); }
+.git-file-badge-wrap { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.git-count-pill {
+  font-size: 10.5px; padding: 0 5px; border-radius: 99px;
+  background: var(--bg-inset); color: var(--text-dim); font-variant-numeric: tabular-nums;
+}
+.stash-item {
+  display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; font-size: 11.5px;
+}
+.stash-item:hover { background: var(--bg-hover); }
+.stash-item .stash-acts { display: none; gap: 2px; margin-left: auto; flex-shrink: 0; }
+.stash-item:hover .stash-acts { display: inline-flex; }
+.stash-item:hover .stash-age { display: none; }
+.combined-file { border-bottom: 1px solid var(--border); }
+.combined-head {
+  display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+  background: var(--bg-chrome); font-size: 12px; cursor: pointer; position: sticky; top: 0; z-index: 2;
+  border-bottom: 1px solid var(--border);
+}
+.combined-head:hover { background: var(--bg-hover); }
+
+/* Compact right-sidebar Overview */
+.insp-ov { padding: 10px; overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.insp-ov-head { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.insp-ov-title { font-size: 13px; font-weight: 600; color: var(--text-title); flex: 1; min-width: 0; }
+.insp-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; }
+.insp-card-title { font-size: 11px; font-weight: 600; color: var(--text-dim); margin: 0 0 7px; display: flex; align-items: center; justify-content: space-between; }
+.insp-actions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.insp-act-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 7px 4px; border-radius: 7px; background: var(--bg-inset); border: 1px solid var(--border);
+  font-size: 11px; color: var(--text);
+}
+.insp-act-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.insp-act-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.insp-act-btn.primary:hover { opacity: .92; color: var(--accent-fg); background: var(--accent); }
+.insp-script-row {
+  display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; border-radius: 6px; font-size: 11.5px;
+}
+.insp-script-row:hover { background: var(--bg-hover); }
+.empty-stage {
+  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px;
+}
+.empty-stage-title { font-size: 14px; font-weight: 600; color: var(--text-title); }
+.empty-stage-grid { display: grid; grid-template-columns: repeat(2, minmax(150px, 190px)); gap: 8px; }
+.empty-quick {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px;
+  background: var(--bg-elev); border: 1px solid var(--border); text-align: left; font-size: 12.5px; color: var(--text-title);
+}
+.empty-quick:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* Orca-style Git Graph */
+.git-graph-filter { display: flex; gap: 4px; padding: 4px 6px 6px; align-items: center; }
+.git-graph-chip {
+  font-size: 10.5px; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border);
+  background: var(--bg-elev); color: var(--text-dim);
+}
+.git-graph-chip.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 500; }
+.git-graph-row {
+  display: flex; align-items: stretch; gap: 6px; padding: 0 6px; border-radius: 6px;
+  cursor: pointer; min-height: 36px; position: relative;
+}
+.git-graph-row:hover { background: var(--bg-hover); }
+.git-graph-row.selected { background: var(--bg-active); }
+.git-graph-svg { flex-shrink: 0; display: block; }
+.git-graph-meta { flex: 1; min-width: 0; padding: 5px 0; display: flex; flex-direction: column; gap: 2px; }
+.git-graph-line1 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.git-graph-subj { font-size: 11.5px; color: var(--text-title); font-weight: 500; flex: 1; min-width: 0; }
+.git-graph-line2 { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-dim); }
+.git-ref-pill {
+  font-family: var(--mono); font-size: 9.5px; padding: 0 5px; border-radius: 4px; line-height: 15px;
+  background: var(--bg-inset); color: var(--text-dim); border: 1px solid var(--border); flex-shrink: 0;
+}
+.git-ref-pill.head { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.git-ref-pill.remote { color: var(--green); border-color: rgba(30,126,82,.25); background: rgba(30,126,82,.08); }
+.git-commit-files { padding: 2px 6px 6px 38px; display: flex; flex-direction: column; gap: 1px; }
+.git-commit-file {
+  display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px;
+  font-size: 11px; color: var(--text); text-align: left; width: 100%;
+}
+.git-commit-file:hover { background: var(--bg-hover); color: var(--accent); }
+
+/* Page Content Styles */
+.page { padding: 20px 24px; max-width: 980px; }
+.page h1 { margin: 0; font-size: 18px; color: var(--text-title); font-weight: 600; }
+.page-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.tag {
+  font-size: 11px; padding: 2px 7px; border-radius: 5px;
+  background: var(--bg-inset); color: var(--text-dim); border: 1px solid var(--border);
+}
+.tag.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 500; }
+.tag.ok { background: rgba(30,126,82,.12); color: var(--green); border-color: transparent; }
+.tag.warn { background: rgba(180,109,16,.12); color: var(--yellow); border-color: transparent; }
+.btn {
+  padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); color: var(--text-title);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.btn:hover { background: var(--bg-hover); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn-primary:hover { opacity: .92; background: var(--accent); }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
+.btn-ghost:hover { background: var(--bg-hover); color: var(--text-title); }
+.btn-sm { padding: 3px 8px; font-size: 11.5px; }
+.card {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; margin-bottom: 12px;
+}
+.card h2 { margin: 0 0 10px; font-size: 13px; color: var(--text-title); font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+.kpi { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.kpi .label { font-size: 11.5px; color: var(--text-dim); }
+.kpi .val { font-size: 22px; font-weight: 700; color: var(--text-title); margin-top: 2px; }
+.kpi .val.warn { color: var(--yellow); }
+.kpi .val.err { color: var(--red); }
+.two-col { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
+.row-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 6px;
+  width: 100%; text-align: left; font-size: 12.5px;
+}
+.row-item:hover { background: var(--bg-hover); }
+.btn-row { display: flex; gap: 7px; flex-wrap: wrap; }
+
+/* Terminal */
+.term-view {
+  height: 100%; display: flex; flex-direction: column; background: var(--term-bg); color: var(--term-text);
+  font-family: var(--mono); font-size: 12.5px;
+}
+.term-meta {
+  padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-chrome);
+  display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-dim);
+}
+.term-body { flex: 1; padding: 12px 14px; overflow-y: auto; line-height: 1.65; }
+.term-prompt { color: var(--green); font-weight: 600; }
+.term-accent { color: var(--accent); }
+.term-cursor { display: inline-block; width: 7px; height: 14px; background: var(--accent); vertical-align: middle; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Diff & File */
+.code-wrap { font-family: var(--mono); font-size: 12px; line-height: 1.65; }
+.diff-line { display: flex; padding: 0 12px; white-space: pre; }
+.diff-line.add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+.diff-line.del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+.diff-no { width: 38px; color: var(--text-dim); opacity: .7; user-select: none; flex-shrink: 0; }
+.view-head {
+  padding: 9px 14px; border-bottom: 1px solid var(--border); background: var(--bg-chrome);
+  display: flex; align-items: center; gap: 8px; font-size: 12px;
+}
+
+/* Web mock */
+.web-mock { height: 100%; display: flex; flex-direction: column; }
+.web-bar {
+  padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-chrome);
+  display: flex; align-items: center; gap: 8px; font-size: 11.5px;
+}
+.web-body { flex: 1; display: flex; min-height: 0; }
+.web-canvas { flex: 1; padding: 18px 22px; overflow-y: auto; }
+.review-side { width: 250px; border-left: 1px solid var(--border); background: var(--bg-rail); padding: 12px; overflow-y: auto; }
+
+/* Settings Overlay */
+.settings-overlay {
+  position: fixed; inset: 0; z-index: 60; background: var(--bg);
+  display: grid; grid-template-columns: 230px 1fr;
+}
+.settings-nav { background: var(--bg-rail); border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 3px; }
+.settings-back {
+  display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 7px;
+  font-weight: 600; color: var(--text-title); margin-bottom: 10px; font-size: 13px;
+}
+.settings-back:hover { background: var(--bg-hover); }
+.settings-main { padding: 28px 40px; overflow-y: auto; max-width: 820px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12px; color: var(--text-dim); font-weight: 500; }
+.field input, .field select {
+  padding: 7px 10px; border-radius: 7px; background: var(--bg-inset);
+  border: 1px solid var(--border-strong); color: var(--text-title); font-size: 12.5px;
+}
+
+/* Command Palette */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 80; background: var(--backdrop);
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh;
+}
+.cmd-modal {
+  width: min(560px, 92vw); background: var(--bg-elev); border: 1px solid var(--border-strong);
+  border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+}
+.cmd-input {
+  width: 100%; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--border);
+  background: transparent; font-size: 14px; outline: none; color: var(--text-title);
+}
+.cmd-list { max-height: 340px; overflow-y: auto; padding: 6px; }
+.cmd-item {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: 7px; text-align: left; font-size: 12.5px;
+}
+.cmd-item:hover, .cmd-item.hl { background: var(--bg-active); color: var(--text-title); }
+.cmd-cat { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 18px; right: 18px; z-index: 90;
+  background: var(--text-title); color: var(--bg-elev); padding: 8px 14px; border-radius: 8px;
+  font-size: 12px; box-shadow: var(--shadow); animation: fade .18s ease;
+}
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+
+/* Preview hint pill */
+.preview-note {
+  font-size: 11px; padding: 2px 7px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 500;
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+const PROJECTS = [
+  {
+    id: 'easygoods', name: 'easygoods_mini', type: '小程序', path: 'D:\\job\\code\\enterprise-mall\\apps\\easyGoods',
+    worktrees: [
+      { id: 'main', label: 'main', path: 'D:\\job\\code\\enterprise-mall', health: 'ok', changes: 0 },
+      { id: 'feat-cart', label: 'feat/cart-pricing', path: 'D:\\job\\code\\wt\\eg-cart', health: 'warn', changes: 3, ai: true }
+    ]
+  },
+  {
+    id: 'travel', name: 'travel-manage-admin', type: '后台', path: 'D:\\job\\code\\travel-manage-admin',
+    worktrees: [
+      { id: 'main', label: 'main', path: 'D:\\job\\code\\travel-manage-admin', health: 'warn', changes: 5 }
+    ]
+  },
+  {
+    id: 'workbench', name: 'workbench-desktop', type: '桌面端', path: 'D:\\job\\code\\workbench-desktop',
+    worktrees: [
+      { id: 'main', label: 'main', path: 'D:\\job\\code\\workbench-desktop', health: 'err', changes: 60, running: true }
+    ]
+  }
+];
+
+const FILES = [
+  { path: 'src/stores/cart.ts', code: 'M', add: 12, del: 4 },
+  { path: 'src/pages/cart/index.tsx', code: 'M', add: 28, del: 9 },
+  { path: 'src/utils/pricing.test.ts', code: 'A', add: 64, del: 0 },
+  { path: 'src/api/order.ts', code: '', add: 0, del: 0 },
+  { path: 'package.json', code: '', add: 0, del: 0 }
+];
+const GRAPH_COMMITS = [
+  { hash: 'a94c2e1', lane: 0, refs: [{ t: 'HEAD', kind: 'head' }, { t: 'feat/cart-pricing', kind: 'head' }], subj: '支持优惠券叠加计算与金额展示', author: 'yc', time: '12 分钟前', files: [{ p: 'src/stores/cart.ts', c: 'M' }, { p: 'src/utils/pricing.test.ts', c: 'A' }], edges: [{ f: 0, t: 0, color: '#b8551e', half: 'bot' }] },
+  { hash: '8e21b0f', lane: 1, refs: [{ t: 'origin/main', kind: 'remote' }], subj: '修复订单列表筛选空态闪烁', author: 'lin', time: '2 小时前', files: [{ p: 'src/pages/order/index.tsx', c: 'M' }], edges: [{ f: 0, t: 0, color: '#b8551e', half: 'full' }, { f: 1, t: 1, color: '#1e7e52', half: 'bot' }] },
+  { hash: '5f3bb3f', lane: 0, refs: [], subj: 'merge: 同步 main 最新接口类型定义', author: 'yc', time: '4 小时前', files: [{ p: 'src/api/order.ts', c: 'M' }], edges: [{ f: 0, t: 0, color: '#b8551e', half: 'full' }, { f: 1, t: 0, color: '#1e7e52', half: 'merge' }] },
+  { hash: 'eb1133c', lane: 0, refs: [{ t: 'main', kind: 'local' }], subj: '重组购物车结算接口入参结构', author: 'yc', time: '昨天', files: [{ p: 'src/api/cart.ts', c: 'M' }], edges: [{ f: 0, t: 0, color: '#b8551e', half: 'full' }] },
+  { hash: 'c8f48ed', lane: 0, refs: [{ t: 'v2.4.0', kind: 'local' }], subj: '优化商品规格弹窗交互与性能', author: 'chen', time: '3 天前', files: [{ p: 'src/components/SkuModal.tsx', c: 'M' }], edges: [{ f: 0, t: 0, color: '#b8551e', half: 'top' }] }
+];
+const STASHES = [
+  { ref: 'stash@{0}', msg: 'WIP: 优惠券弹窗样式调试', age: '2 小时前' }
+];
+
+const TASKS = [
+  { id: 'TAPD-1042', kind: '需求', title: '购物车优惠券叠加计算与金额展示', status: '处理中', repo: 'easygoods' },
+  { id: 'TAPD-1038', kind: '缺陷', title: '旅游后台日期筛选切换时偶现空列表', status: '待定位', repo: 'travel' },
+  { id: 'TAPD-1051', kind: '任务', title: '工作台 Orca 风格信息架构重排', status: '设计评审', repo: 'workbench' }
+];
+
+let uid = 10;
+const state = {
+  theme: 'warm',
+  sideCollapsed: false,
+  rightOpen: true,
+  rightTab: 'changes',
+  gitMoreOpen: false,
+  gitChangesOpen: true,
+  gitStashOpen: false,
+  gitHistoryOpen: true,
+  gitGraphScope: 'all',
+  gitOpenCommit: null,
+  gitSelected: { 'src/stores/cart.ts': true, 'src/pages/cart/index.tsx': true, 'src/utils/pricing.test.ts': true },
+  gitCommitMsg: '',
+  gitWriter: 'claude',
+  combinedCollapsed: {},
+  moreOpen: false,
+  addMenuPane: null,
+  settingsOpen: false,
+  settingsGroup: 'repos',
+  settingsRepoId: 'easygoods',
+  cmdOpen: false,
+  cmdQuery: '',
+  toast: null,
+  expanded: { easygoods: true, travel: true, workbench: true },
+  activeCtx: 'ws:easygoods:feat-cart',
+  layouts: {
+    'home': {
+      split: 'none', ratio: 0.5, focused: 'primary',
+      tabs: {
+        'home-main': { id: 'home-main', kind: 'page', page: 'home', title: '总览' },
+        'home-tasks': { id: 'home-tasks', kind: 'page', page: 'tasks', title: '任务' }
+      },
+      primary: { ids: ['home-main', 'home-tasks'], active: 'home-main' },
+      secondary: { ids: [], active: null }
+    },
+    'ws:easygoods:feat-cart': {
+      split: 'row', ratio: 0.52, focused: 'primary',
+      tabs: {
+        'eg-term': { id: 'eg-term', kind: 'terminal', title: 'Claude · cart', projectId: 'easygoods', ai: true },
+        'eg-diff': { id: 'eg-diff', kind: 'diff', title: 'cart.ts', projectId: 'easygoods', path: 'src/stores/cart.ts' },
+        'eg-mc': { id: 'eg-mc', kind: 'multica', title: 'Multica' }
+      },
+      primary: { ids: ['eg-term', 'eg-mc'], active: 'eg-term' },
+      secondary: { ids: ['eg-diff'], active: 'eg-diff' }
+    },
+    'ws:easygoods:main': {
+      split: 'none', ratio: 0.5, focused: 'primary',
+      tabs: {},
+      primary: { ids: [], active: null },
+      secondary: { ids: [], active: null }
+    },
+    'ws:travel:main': {
+      split: 'none', ratio: 0.5, focused: 'primary',
+      tabs: {
+        'tr-api': { id: 'tr-api', kind: 'apifox', title: 'Apifox 接口' }
+      },
+      primary: { ids: ['tr-api'], active: 'tr-api' },
+      secondary: { ids: [], active: null }
+    },
+    'ws:workbench:main': {
+      split: 'row', ratio: 0.5, focused: 'primary',
+      tabs: {
+        'wb-term': { id: 'wb-term', kind: 'terminal', title: '终端', projectId: 'workbench' },
+        'wb-run': { id: 'wb-run', kind: 'run', title: 'pnpm dev', projectId: 'workbench' }
+      },
+      primary: { ids: ['wb-term'], active: 'wb-term' },
+      secondary: { ids: ['wb-run'], active: 'wb-run' }
+    }
+  }
+};
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function showToast(msg) {
+  state.toast = msg;
+  render();
+  clearTimeout(window._t);
+  window._t = setTimeout(() => { state.toast = null; render(); }, 2000);
+}
+function ctxMeta(key = state.activeCtx) {
+  if (key === 'home') return { isHome: true, project: null, wt: null };
+  const [, pid, wid] = key.split(':');
+  const project = PROJECTS.find(p => p.id === pid) || PROJECTS[0];
+  const wt = project.worktrees.find(w => w.id === wid) || project.worktrees[0];
+  return { isHome: false, project, wt };
+}
+function layout() { return state.layouts[state.activeCtx]; }
+
+function openTab(spec, targetPane) {
+  const L = layout();
+  // dedupe non-terminal
+  if (spec.kind !== 'terminal' && spec.kind !== 'run') {
+    const existing = Object.values(L.tabs).find(t =>
+      t.kind === spec.kind &&
+      (spec.kind === 'page' ? t.page === spec.page :
+       spec.kind === 'file' || spec.kind === 'diff' ? t.path === spec.path :
+       true)
+    );
+    if (existing) {
+      const p = L.primary.ids.includes(existing.id) ? 'primary' : 'secondary';
+      L[p].active = existing.id;
+      L.focused = p;
+      state.addMenuPane = null;
+      state.moreOpen = false;
+      render();
+      return;
+    }
+  }
+  const id = 't-' + (++uid);
+  const paneId = targetPane && L.split !== 'none' ? targetPane : L.focused;
+  L.tabs[id] = { id, ...spec };
+  L[paneId].ids.push(id);
+  L[paneId].active = id;
+  L.focused = paneId;
+  state.addMenuPane = null;
+  state.moreOpen = false;
+  render();
+}
+
+function openHomePage(page, title) {
+  state.activeCtx = 'home';
+  state.settingsOpen = false;
+  openTab({ kind: 'page', page, title });
+}
+
+function switchCtx(key) {
+  state.activeCtx = key;
+  state.settingsOpen = false;
+  state.addMenuPane = null;
+  state.moreOpen = false;
+  render();
+}
+
+function closeTab(paneId, tabId) {
+  const L = layout();
+  const pane = L[paneId];
+  pane.ids = pane.ids.filter(id => id !== tabId);
+  delete L.tabs[tabId];
+  if (pane.active === tabId) pane.active = pane.ids[pane.ids.length - 1] || null;
+  if (pane.ids.length === 0 && L.split !== 'none') {
+    const other = paneId === 'primary' ? 'secondary' : 'primary';
+    L.primary = { ids: [...L[other].ids], active: L[other].active };
+    L.secondary = { ids: [], active: null };
+    L.split = 'none';
+    L.focused = 'primary';
+  } else if (pane.ids.length === 0) {
+    const meta = ctxMeta();
+    if (meta.isHome) {
+      const fid = 't-' + (++uid);
+      L.tabs[fid] = { id: fid, kind: 'page', page: 'home', title: '总览' };
+      L.primary.ids = [fid];
+      L.primary.active = fid;
+    } else {
+      L.primary.ids = [];
+      L.primary.active = null;
+    }
+    L.focused = 'primary';
+  }
+  render();
+}
+
+function toggleSplit(mode) {
+  const L = layout();
+  if (mode === 'none' || L.split === mode) {
+    L.primary.ids.push(...L.secondary.ids);
+    L.secondary.ids = [];
+    L.secondary.active = null;
+    L.split = 'none';
+    L.focused = 'primary';
+  } else {
+    if (L.split === 'none' && L.secondary.ids.length === 0) {
+      if (L.primary.ids.length > 1) {
+        const move = L.primary.ids.pop();
+        L.secondary.ids = [move];
+        L.secondary.active = move;
+        if (L.primary.active === move) L.primary.active = L.primary.ids[0];
+      } else {
+        const meta = ctxMeta();
+        const tid = 't-' + (++uid);
+        L.tabs[tid] = { id: tid, kind: 'terminal', title: '终端', projectId: meta.project ? meta.project.id : null };
+        L.secondary.ids = [tid];
+        L.secondary.active = tid;
+      }
+    }
+    L.split = mode;
+  }
+  render();
+}
+
+function moveTabOtherPane(fromPane, tabId) {
+  const L = layout();
+  if (L.split === 'none') {
+    L.split = 'row';
+  }
+  const toPane = fromPane === 'primary' ? 'secondary' : 'primary';
+  if (L[fromPane].ids.length === 1 && L[toPane].ids.length === 0) return;
+  L[fromPane].ids = L[fromPane].ids.filter(id => id !== tabId);
+  if (L[fromPane].active === tabId) L[fromPane].active = L[fromPane].ids[0] || null;
+  L[toPane].ids.push(tabId);
+  L[toPane].active = tabId;
+  L.focused = toPane;
+  if (L[fromPane].ids.length === 0) {
+    L.primary = { ...L[toPane] };
+    L.secondary = { ids: [], active: null };
+    L.split = 'none';
+    L.focused = 'primary';
+  }
+  render();
+}
+
+function tabIcon(kind) {
+  return ({ overview:'◎', terminal:'>_', run:'▶', file:'📄', diff:'±', changes:'⊞', multica:'◈', apifox:'⚡', page:'⊞' })[kind] || '•';
+}
+
+function renderTabBody(tab) {
+  const meta = ctxMeta();
+  if (!tab) {
+    if (meta.isHome) return `<div class="page muted">从左侧选择入口</div>`;
+    return `<div class="empty-stage">
+      <div class="empty-stage-title">${esc(meta.project.name)} / <span class="mono muted">${esc(meta.wt.label)}</span></div>
+      <div class="empty-stage-grid">
+        <button class="empty-quick" onclick="openTab({kind:'terminal',title:'终端',projectId:'${meta.project.id}'})"><span>&gt;_</span><span>新建终端</span></button>
+        <button class="empty-quick" onclick="openTab({kind:'terminal',title:'Claude Code',projectId:'${meta.project.id}',ai:true})"><span>✦</span><span>启动 AI 终端</span></button>
+        <button class="empty-quick" onclick="openTab({kind:'changes',title:'All Changes',projectId:'${meta.project.id}'})"><span>⊞</span><span>All Changes</span></button>
+        <button class="empty-quick" onclick="openTab({kind:'multica',title:'Multica'})"><span>◈</span><span>打开 Multica</span></button>
+      </div>
+      <div class="muted" style="font-size:11.5px">常用入口、脚本与小程序发版已放在右侧「概览」栏</div>
+    </div>`;
+  }
+  if (tab.kind === 'page') {
+    if (tab.page === 'home') {
+      return `<div class="page">
+        <div class="page-head">
+          <h1>总览</h1><span class="muted tnum">3 个项目</span>
+          <span style="flex:1"></span>
+          <button class="btn btn-sm" onclick="showToast('已对全部项目执行 git fetch')">Fetch 全部</button>
+          <button class="btn btn-sm" onclick="showToast('状态已刷新')">刷新</button>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">纳管项目</div><div class="val tnum">3</div></div>
+          <div class="kpi"><div class="label">未提交改动</div><div class="val warn tnum">3</div></div>
+          <div class="kpi"><div class="label">落后远程</div><div class="val tnum">1</div></div>
+          <div class="kpi"><div class="label">构建失败</div><div class="val err tnum">0</div></div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <h2>要处理 <span class="muted tnum">3 项</span></h2>
+            <button class="row-item" onclick="switchCtx('ws:easygoods:feat-cart')"><span class="tag warn">审查</span><span class="ellipsis">easygoods_mini · feat/cart-pricing 有 AI 改动待审查</span></button>
+            <button class="row-item" onclick="openHomePage('tasks','任务')"><span class="tag accent">TAPD</span><span class="ellipsis">购物车优惠券叠加计算与金额展示</span></button>
+            <button class="row-item" onclick="switchCtx('ws:travel:main')"><span class="tag">改动</span><span class="ellipsis">travel-manage-admin · main 有 5 个未提交文件</span></button>
+          </div>
+          <div class="card">
+            <h2>继续工作</h2>
+            <button class="row-item" onclick="switchCtx('ws:easygoods:feat-cart')"><span class="tag">工作树</span><span>easygoods_mini / feat/cart-pricing</span></button>
+            <button class="row-item" onclick="switchCtx('ws:workbench:main')"><span class="tag">运行中</span><span>workbench-desktop · pnpm dev</span></button>
+            <button class="row-item" onclick="switchCtx('ws:travel:main')"><span class="tag">接口</span><span>travel-manage-admin · Apifox</span></button>
+          </div>
+        </div>
+      </div>`;
+    }
+    if (tab.page === 'tasks') {
+      return `<div class="page">
+        <div class="page-head"><h1>任务</h1><span class="tag accent">TAPD 任务</span><span class="tag">自建任务</span></div>
+        <div class="card">
+          ${TASKS.map(t => `<div class="row-item" style="justify-content:space-between">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="tag">${t.kind}</span>
+              <span class="mono muted">${t.id}</span>
+              <strong class="ellipsis">${esc(t.title)}</strong>
+              <span class="tag ok">${t.status}</span>
+            </div>
+            <div class="btn-row" style="flex-shrink:0">
+              <button class="btn btn-sm" onclick="switchCtx('ws:${t.repo}:${t.repo==='easygoods'?'feat-cart':'main'}');openTab({kind:'terminal',title:'AI · ${t.id}',projectId:'${t.repo}',ai:true})">派给终端 AI</button>
+              <button class="btn btn-sm" onclick="switchCtx('ws:${t.repo}:${t.repo==='easygoods'?'feat-cart':'main'}');openTab({kind:'multica',title:'Multica'})">Multica</button>
+            </div>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    const labels = { reports: ['汇报', '日报 / 周报 / 月报素材汇总与 AI 写稿（低频入口已收进左下角「更多」）。'], knowledge: ['知识', 'Vault 问答、速记归档与定时检索。'], bookmarks: ['收藏', '常用工具网站快捷入口。'] };
+    const [title, desc] = labels[tab.page] || ['页面', ''];
+    return `<div class="page"><div class="page-head"><h1>${title}</h1><span class="tag">来自左栏「更多」菜单</span></div><div class="card"><p class="muted">${desc}</p></div></div>`;
+  }
+  if (tab.kind === 'overview') {
+    const p = PROJECTS.find(x => x.id === tab.projectId) || meta.project || PROJECTS[0];
+    return `<div class="page">
+      <div class="page-head">
+        <h1>${esc(p.name)}</h1>
+        <span class="tag">${p.type}</span>
+        <button class="tag accent mono" onclick="state.rightOpen=true;state.rightTab='changes';render()">⎇ ${meta.wt ? meta.wt.label : 'main'}${meta.wt && meta.wt.changes ? ' · 改动 ' + meta.wt.changes : ''}</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm" onclick="state.settingsOpen=true;state.settingsGroup='repos';state.settingsRepoId='${p.id}';render()">⚙ 仓库配置</button>
+      </div>
+      <div class="card">
+        <h2>常用入口 <span class="muted" style="font-weight:400">（配置项已迁至「设置 → 仓库」）</span></h2>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="openTab({kind:'terminal',title:'终端',projectId:'${p.id}'})">+ 新建终端 Tab</button>
+          <button class="btn" onclick="openTab({kind:'terminal',title:'Claude Code',projectId:'${p.id}',ai:true})">启动 AI 终端</button>
+          <button class="btn" onclick="openTab({kind:'multica',title:'Multica'})">Multica</button>
+          <button class="btn" onclick="openTab({kind:'apifox',title:'Apifox 接口'})">接口文档</button>
+          <button class="btn" onclick="showToast('已在 Cursor IDE 中打开')">Cursor IDE</button>
+          <button class="btn" onclick="showToast('已打开资源管理器')">资源管理器</button>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <h2>脚本</h2>
+          <div class="row-item" style="justify-content:space-between"><span class="mono">dev:weapp</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'dev:weapp',projectId:'${p.id}'})">运行</button></div>
+          <div class="row-item" style="justify-content:space-between"><span class="mono">build:prod</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'build:prod',projectId:'${p.id}'})">运行</button></div>
+          <div class="row-item" style="justify-content:space-between"><span class="mono">test</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'test',projectId:'${p.id}'})">运行</button></div>
+        </div>
+        <div class="card">
+          <h2>状态与构建</h2>
+          <div class="row-item"><span class="dot ok"></span><span>CNB 最近构建：成功（2 小时前）</span></div>
+          <div class="row-item"><span class="dot warn"></span><span>工作树数量：${p.worktrees.length}</span></div>
+          <p class="muted" style="font-size:11.5px;margin:8px 0 0">Apifox 地址、双击打开方式、小程序根目录与移除仓库已统一收进沉浸式设置。</p>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (tab.kind === 'terminal' || tab.kind === 'run') {
+    const isRun = tab.kind === 'run';
+    return `<div class="term-view">
+      <div class="term-meta">
+        <span>${isRun ? '脚本日志' : (tab.ai ? 'AI CLI 会话' : 'PowerShell')}</span>
+        <span class="mono ellipsis">${esc(meta.wt ? meta.wt.path : 'C:\\Users\\YCSK-005')}</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm btn-ghost" onclick="showToast('已弹出为独立终端窗口（关闭弹窗自动停靠回本 Tab）')">弹出窗口</button>
+      </div>
+      <div class="term-body">${isRun ? `
+        <div><span class="muted">17:42:08</span> <span class="term-accent">$ pnpm dev</span></div>
+        <div><span class="muted">17:42:09</span> vite v8.3.5 building main / preload / renderer...</div>
+        <div><span class="muted">17:42:11</span> <span class="term-prompt">✓ Electron app ready (HMR enabled)</span></div>
+        <div><span class="muted">17:45:02</span> [renderer] hot updated src/renderer/src/App.tsx</div>` : `
+        <div><span class="term-prompt">PS ${esc(meta.wt ? meta.wt.path : '~')}></span> ${tab.ai ? 'claude' : 'git status -s'}</div>
+        ${tab.ai ? `<div class="term-accent">╭──────────────────────────────────────────╮</div>
+        <div class="term-accent">│ Claude Code · working in feat/cart-pricing│</div>
+        <div class="term-accent">╰──────────────────────────────────────────╯</div>
+        <div>已完成优惠券叠加规则重构，并补充 4 条 pricing.test.ts 单测。</div>
+        <div class="muted">提示：右侧 Diff 可直接选中批注并一键发入当前终端 Tab。</div>` :
+        `<div><span style="color:var(--yellow)"> M</span> src/stores/cart.ts</div><div><span style="color:var(--yellow)"> M</span> src/pages/cart/index.tsx</div><div><span style="color:var(--green)">??</span> src/utils/pricing.test.ts</div>`}
+        <div style="margin-top:6px"><span class="term-prompt">&gt;</span> <span class="term-cursor"></span></div>`}
+      </div>
+    </div>`;
+  }
+  if (tab.kind === 'changes') {
+    const changed = FILES.filter(f => f.code);
+    const totalAdd = changed.reduce((s, f) => s + f.add, 0);
+    const totalDel = changed.reduce((s, f) => s + f.del, 0);
+    return `<div style="height:100%;display:flex;flex-direction:column">
+      <div class="view-head">
+        <span class="tag accent">All Changes</span>
+        <span class="tnum muted">${changed.length} 个改动文件</span>
+        <span class="mono" style="font-size:11px"><span class="stat-add">+${totalAdd}</span> <span class="stat-del">-${totalDel}</span></span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm btn-ghost" onclick="state.combinedCollapsed={};render()">展开全部</button>
+        <button class="btn btn-sm btn-ghost" onclick="FILES.filter(f=>f.code).forEach(f=>state.combinedCollapsed[f.path]=true);render()">折叠全部</button>
+        <button class="btn btn-sm btn-primary" onclick="showToast('已把全部改动批注发入终端 Tab')">发批注到终端</button>
+      </div>
+      <div class="code-wrap" style="overflow-y:auto;flex:1">
+        ${changed.map(f => {
+          const closed = !!state.combinedCollapsed[f.path];
+          return `<div class="combined-file">
+            <div class="combined-head" onclick="state.combinedCollapsed['${f.path}']=!state.combinedCollapsed['${f.path}'];render()">
+              <span class="muted">${closed ? '▸' : '▾'}</span>
+              <span class="mono" style="color:var(--text-title);font-weight:500">${esc(f.path)}</span>
+              <span class="git-badge ${f.code}" style="margin-left:0">${f.code}</span>
+              <span class="mono" style="margin-left:auto;font-size:11px"><span class="stat-add">+${f.add}</span> <span class="stat-del">-${f.del}</span></span>
+            </div>
+            ${closed ? '' : `<div style="padding:6px 0">
+              <div class="diff-line"><span class="diff-no">14</span><span> export function calcTotal(items: CartItem[], coupons: Coupon[]) {</span></div>
+              <div class="diff-line del"><span class="diff-no">15</span><span>-  const discount = coupons[0]?.amount ?? 0</span></div>
+              <div class="diff-line add"><span class="diff-no">15</span><span>+  const discount = stackCoupons(items, coupons)</span></div>
+              <div class="diff-line add"><span class="diff-no">16</span><span>+  const floor = Math.max(0, sumItems(items) - discount)</span></div>
+            </div>`}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+  if (tab.kind === 'diff') {
+    return `<div style="height:100%;display:flex;flex-direction:column">
+      <div class="view-head">
+        <span class="tag warn">Diff</span>
+        <span class="mono ellipsis">${esc(tab.path)}</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm btn-primary" onclick="showToast('批注已发送到当前上下文的终端 Tab')">发批注到终端</button>
+        <button class="btn btn-sm" onclick="openTab({kind:'file',title:'${tab.path.split('/').pop()}',projectId:'${tab.projectId}',path:'${tab.path}'})">打开原文</button>
+      </div>
+      <div class="code-wrap" style="overflow-y:auto;flex:1;padding:8px 0">
+        <div class="diff-line"><span class="diff-no">14</span><span> export function calcTotal(items: CartItem[], coupons: Coupon[]) {</span></div>
+        <div class="diff-line del"><span class="diff-no">15</span><span>-  const discount = coupons[0]?.amount ?? 0</span></div>
+        <div class="diff-line add"><span class="diff-no">15</span><span>+  const discount = stackCoupons(items, coupons)</span></div>
+        <div class="diff-line add"><span class="diff-no">16</span><span>+  const floor = Math.max(0, sumItems(items) - discount)</span></div>
+        <div class="diff-line"><span class="diff-no">17</span><span>   return { total: floor, discount }</span></div>
+        <div class="diff-line"><span class="diff-no">18</span><span> }</span></div>
+      </div>
+    </div>`;
+  }
+  if (tab.kind === 'file') {
+    return `<div style="height:100%;display:flex;flex-direction:column">
+      <div class="view-head">
+        <span class="tag">文件</span>
+        <span class="mono ellipsis">${esc(tab.path)}</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm btn-primary" onclick="showToast('文件路径已填入终端 Tab')">填入终端</button>
+        <button class="btn btn-sm" onclick="showToast('已复制路径')">复制路径</button>
+      </div>
+      <div class="code-wrap" style="overflow-y:auto;flex:1;padding:10px 0">
+        <div class="diff-line"><span class="diff-no">1</span><span>import { stackCoupons, sumItems } from '../utils/pricing'</span></div>
+        <div class="diff-line"><span class="diff-no">2</span><span></span></div>
+        <div class="diff-line"><span class="diff-no">3</span><span>export function calcTotal(items: CartItem[], coupons: Coupon[]) {</span></div>
+        <div class="diff-line"><span class="diff-no">4</span><span>  const discount = stackCoupons(items, coupons)</span></div>
+        <div class="diff-line"><span class="diff-no">5</span><span>  return { total: Math.max(0, sumItems(items) - discount), discount }</span></div>
+        <div class="diff-line"><span class="diff-no">6</span><span>}</span></div>
+      </div>
+    </div>`;
+  }
+  if (tab.kind === 'multica') {
+    return `<div class="web-mock">
+      <div class="web-bar">
+        <span class="tag accent">Multica</span>
+        <span class="muted mono ellipsis">EG-42 · 审核中</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm" onclick="state.rightOpen=true;state.rightTab='changes';openTab({kind:'changes',title:'All Changes',projectId:'easygoods'})">查看改动</button>
+        <button class="btn btn-sm" onclick="showToast('已评论打回并 @智能体')">打回</button>
+        <button class="btn btn-sm btn-primary" onclick="showToast('已通过并提交')">通过并提交</button>
+      </div>
+      <div class="web-body">
+        <div class="web-canvas">
+          <h2 style="margin-top:0;color:var(--text-title)">EG-42 · 购物车优惠券叠加</h2>
+          <p class="muted">状态：<strong style="color:var(--yellow)">审核中</strong> · 已移除常驻审查侧栏，diff 与提交统一走右栏 Git / All Changes。</p>
+          <div class="card"><div style="font-size:12.5px">智能体已完成代码改动。点顶条「查看改动」打开 All Changes 对照审查，或直接「打回 / 通过并提交」。完成后顶条按需切换为「回填任务卡」。</div></div>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<div class="web-mock">
+    <div class="web-bar">
+      <span class="tag accent">Apifox 内嵌视图</span>
+      <span class="mono ellipsis">POST /api/cart/calculate-pricing</span>
+      <span style="flex:1"></span>
+      <button class="btn btn-sm" onclick="showToast('已追加接口到 Multica 任务')">加到任务</button>
+    </div>
+    <div class="web-canvas">
+      <h2 style="margin-top:0;color:var(--text-title)">计算购物车优惠金额</h2>
+      <div class="card mono" style="font-size:12px">{ "items": [...], "couponIds": ["C101", "C204"] }</div>
+    </div>
+  </div>`;
+}
+
+function renderPane(paneId) {
+  const L = layout();
+  const pane = L[paneId];
+  const activeTab = pane.active ? L.tabs[pane.active] : null;
+  const isFocused = L.focused === paneId;
+  const showAdd = state.addMenuPane === paneId;
+  const sizeStyle = L.split !== 'none'
+    ? (paneId === 'primary' ? `flex:0 0 ${(L.ratio * 100).toFixed(1)}%` : 'flex:1 1 0')
+    : '';
+  return `<section class="pane${isFocused ? ' focused' : ''}" style="${sizeStyle}" onmousedown="if(layout().focused!=='${paneId}'){layout().focused='${paneId}';render()}">
+    <div class="tabbar">
+      <div class="tabs-scroll">
+        ${pane.ids.map(id => {
+          const t = L.tabs[id];
+          if (!t) return '';
+          const on = id === pane.active;
+          return `<div class="tab${on ? ' active' : ''}" onclick="event.stopPropagation();layout()['${paneId}'].active='${id}';layout().focused='${paneId}';render()">
+            <span class="tab-kind">${tabIcon(t.kind)}</span>
+            <span class="tab-title" title="${esc(t.title)}">${esc(t.title)}</span>
+            <button class="tab-act" title="移到另一栏 / 分屏打开" onclick="event.stopPropagation();moveTabOtherPane('${paneId}','${id}')">⇄</button>
+            <button class="tab-act" title="关闭 Tab" onclick="event.stopPropagation();closeTab('${paneId}','${id}')">×</button>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="tabbar-actions">
+        <button class="icon-btn" title="新建 Tab" onclick="event.stopPropagation();state.addMenuPane=state.addMenuPane==='${paneId}'?null:'${paneId}';state.moreOpen=false;render()">＋</button>
+        ${showAdd ? `<div class="add-menu" onclick="event.stopPropagation()">
+          <button class="menu-item" onclick="openTab({kind:'terminal',title:'终端'},'${paneId}')"><span>&gt;_</span> 新建终端</button>
+          <button class="menu-item" onclick="openTab({kind:'terminal',title:'Claude Code',ai:true},'${paneId}')"><span>✦</span> AI 终端</button>
+          <button class="menu-item" onclick="openTab({kind:'multica',title:'Multica'},'${paneId}')"><span>◈</span> Multica</button>
+          <button class="menu-item" onclick="openTab({kind:'apifox',title:'Apifox 接口'},'${paneId}')"><span>⚡</span> Apifox 接口</button>
+          <button class="menu-item" onclick="openHomePage('tasks','任务')"><span>☑</span> 任务中心</button>
+        </div>` : ''}
+        ${paneId === 'primary' ? `
+          <button class="icon-btn${L.split==='row'?' active':''}" title="左右分屏（Ctrl+Shift+D）" onclick="event.stopPropagation();toggleSplit('row')">◫</button>
+          <button class="icon-btn${L.split==='col'?' active':''}" title="上下分屏" onclick="event.stopPropagation();toggleSplit('col')">⬓</button>
+        ` : `<button class="icon-btn" title="收起此分屏" onclick="event.stopPropagation();toggleSplit('none')">⤢</button>`}
+      </div>
+    </div>
+    <div class="pane-body">${renderTabBody(activeTab)}</div>
+  </section>`;
+}
+
+function renderSettings() {
+  const repo = PROJECTS.find(p => p.id === state.settingsRepoId) || PROJECTS[0];
+  const groups = [
+    ['general', '基础与路径'],
+    ['repos', '仓库（原项目详情配置）'],
+    ['hotkeys', '快捷键'],
+    ['integrations', '外部集成'],
+    ['ai', 'AI 与 Multica'],
+    ['workflow', '知识与汇报']
+  ];
+  return `<div class="settings-overlay">
+    <aside class="settings-nav">
+      <button class="settings-back" onclick="state.settingsOpen=false;render()">← 返回工作台</button>
+      <div class="field"><input placeholder="搜索设置项…" /></div>
+      ${groups.map(([id, label]) => `<button class="nav-row${state.settingsGroup===id?' active':''}" onclick="state.settingsGroup='${id}';render()">${label}</button>`).join('')}
+    </aside>
+    <main class="settings-main">
+      ${state.settingsGroup === 'repos' ? `
+        <h1 style="margin:0 0 6px;color:var(--text-title)">仓库</h1>
+        <p class="muted" style="margin:0 0 18px">所有仓库级低频配置集中在此，项目概览页只留高频操作。</p>
+        <div class="btn-row" style="margin-bottom:14px">
+          ${PROJECTS.map(p => `<button class="btn btn-sm${p.id===repo.id?' btn-primary':''}" onclick="state.settingsRepoId='${p.id}';render()">${esc(p.name)}</button>`).join('')}
+        </div>
+        <div class="card">
+          <h2>${esc(repo.name)} <button class="btn btn-sm" style="color:var(--red)" onclick="showToast('已模拟移除确认弹窗')">移除仓库</button></h2>
+          <div class="field"><label>本地路径</label><input class="mono" value="${esc(repo.path)}" readonly /></div>
+          <div class="field"><label>Apifox 网页地址</label><input class="mono" placeholder="https://..." value="https://apifox.company.internal/project/${repo.id}" /></div>
+          <div class="field"><label>双击默认打开方式</label><select><option>Cursor IDE</option><option>外部终端</option><option>资源管理器</option></select></div>
+          ${repo.type === '小程序' ? `<div class="field"><label>小程序根目录</label><input class="mono" placeholder="apps/easyGoods/dist" /></div>` : ''}
+        </div>
+        <div class="card">
+          <h2>工作树管理</h2>
+          ${repo.worktrees.map(w => `<div class="row-item" style="justify-content:space-between"><span class="mono">⎇ ${esc(w.label)}</span><span class="muted mono" style="font-size:11.5px">${esc(w.path)}</span></div>`).join('')}
+        </div>
+      ` : `<h1 style="margin:0 0 8px;color:var(--text-title)">${groups.find(g=>g[0]===state.settingsGroup)[1]}</h1>
+        <div class="card"><p class="muted">沿用现有分组设置内容。按 Esc 或点击左上角「← 返回工作台」即回到刚才的工作树与分屏布局，不丢失任何 Tab。</p></div>`}
+    </main>
+  </div>`;
+}
+
+function renderCmdPalette() {
+  const items = [];
+  PROJECTS.forEach(p => p.worktrees.forEach(w => items.push({ label: `${p.name} / ${w.label}`, cat: '工作树', act: `switchCtx('ws:${p.id}:${w.id}');state.cmdOpen=false;render()` })));
+  Object.entries(state.layouts).forEach(([k, L]) => Object.values(L.tabs).forEach(t => items.push({ label: `${t.title}${k==='home'?'':' · '+k.replace('ws:','')}`, cat: '已打开 Tab', act: `switchCtx('${k}');openTab({kind:'${t.kind}',page:'${t.page||''}',path:'${t.path||''}',title:'${t.title}'});state.cmdOpen=false;render()` })));
+  items.push({ label: '设置 → 仓库', cat: '设置', act: `state.settingsOpen=true;state.settingsGroup='repos';state.cmdOpen=false;render()` });
+  const q = state.cmdQuery.trim().toLowerCase();
+  const filtered = items.filter(i => !q || i.label.toLowerCase().includes(q) || i.cat.toLowerCase().includes(q));
+  return `<div class="modal-mask" onclick="state.cmdOpen=false;render()">
+    <div class="cmd-modal" onclick="event.stopPropagation()">
+      <input class="cmd-input" autofocus placeholder="跳转工作树、已打开 Tab、运行中会话或设置…" value="${esc(state.cmdQuery)}" oninput="state.cmdQuery=this.value;render();setTimeout(()=>{const el=document.querySelector('.cmd-input');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}},0)" />
+      <div class="cmd-list">
+        ${filtered.map((it, idx) => `<button class="cmd-item${idx===0?' hl':''}" onclick="${it.act}"><span>${esc(it.label)}</span><span class="cmd-cat">${it.cat}</span></button>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const meta = ctxMeta();
+  const L = layout();
+  const showRight = !meta.isHome && state.rightOpen;
+  const appCls = `app${state.sideCollapsed ? ' side-collapsed' : ''}${!showRight ? ' right-hidden' : ''}`;
+
+  document.getElementById('root').innerHTML = `
+  <div class="${appCls}" onclick="if(state.moreOpen||state.addMenuPane||state.gitMoreOpen){state.moreOpen=false;state.addMenuPane=null;state.gitMoreOpen=false;render()}">
+    <header class="topbar">
+      <button class="icon-btn" title="展开/收起左栏" onclick="state.sideCollapsed=!state.sideCollapsed;render()">☰</button>
+      <button class="brand" onclick="openHomePage('home','总览')">
+        <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
+        Workbench
+      </button>
+      <div class="crumb ellipsis">
+        <span>/</span>
+        ${meta.isHome ? `<strong>全局</strong>` : `<strong>${esc(meta.project.name)}</strong><span>/</span><span class="mono">${esc(meta.wt.label)}</span>`}
+      </div>
+      <span class="preview-note">交互预览 · 可直接点选</span>
+      <div class="top-center">
+        <button class="cmd-trigger" onclick="state.cmdOpen=true;state.cmdQuery='';render()">
+          <span>⌕</span>
+          <span class="ellipsis">搜索工作树、Tab、任务或设置…</span>
+          <span class="kbd">Ctrl+P</span>
+        </button>
+      </div>
+      <div class="top-right">
+        <div class="pill-switch">
+          <button class="${state.theme==='warm'?'on':''}" onclick="state.theme='warm';document.documentElement.dataset.theme='warm';render()">暖浅</button>
+          <button class="${state.theme==='obsidian'?'on':''}" onclick="state.theme='obsidian';document.documentElement.dataset.theme='obsidian';render()">暗黑</button>
+        </div>
+        <span class="sep"></span>
+        <button class="icon-btn" title="助手（Ctrl+Alt+A）" onclick="showToast('已唤起悬浮 AI 助手')">✦ 助手</button>
+        <button class="icon-btn" title="便利贴与待办" onclick="showToast('已打开便利贴')">▤</button>
+        ${!meta.isHome ? `<button class="icon-btn${state.rightOpen?' active':''}" title="展开/收起右栏（Ctrl+\\）" onclick="state.rightOpen=!state.rightOpen;render()">◨</button>` : ''}
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="side-top">
+        <button class="nav-row${state.activeCtx==='home' && layout().tabs[layout().primary.active]?.page==='home' ? ' active' : ''}" onclick="openHomePage('home','总览')">
+          <span>⌂</span><span>总览</span>
+        </button>
+        <button class="nav-row${state.activeCtx==='home' && layout().tabs[layout().primary.active]?.page==='tasks' ? ' active' : ''}" onclick="openHomePage('tasks','任务')">
+          <span>☑</span><span>任务</span><span class="nav-badge tnum">3</span>
+        </button>
+      </div>
+      <div class="side-section-head"><span>工作区（项目 / 工作树）</span></div>
+      <div class="side-scroll">
+        <div class="group-label">★ 置顶</div>
+        ${PROJECTS.map(p => {
+          const open = !!state.expanded[p.id];
+          return `<div>
+            <button class="proj-head" style="width:100%" onclick="state.expanded['${p.id}']=!state.expanded['${p.id}'];render()">
+              <span class="proj-arrow">${open ? '▾' : '▸'}</span>
+              <span class="ellipsis">${esc(p.name)}</span>
+            </button>
+            ${open ? `<div class="wt-list">
+              ${p.worktrees.map(w => {
+                const key = `ws:${p.id}:${w.id}`;
+                const active = state.activeCtx === key;
+                return `<div class="wt-row${active ? ' active' : ''}">
+                  <button class="wt-btn" onclick="switchCtx('${key}')">
+                    <span class="dot ${w.health}"></span>
+                    <span class="mono ellipsis">${esc(w.label)}</span>
+                    ${w.ai ? `<span class="chip-ai">AI</span>` : ''}
+                    ${w.running ? `<span class="chip-run">▶</span>` : ''}
+                  </button>
+                  <button class="wt-quick-term" title="在此工作树新建终端 Tab" onclick="event.stopPropagation();switchCtx('${key}');openTab({kind:'terminal',title:'终端',projectId:'${p.id}'})">&gt;_</button>
+                </div>`;
+              }).join('')}
+            </div>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="side-bottom">
+        <button class="btn-add" onclick="showToast('打开新增项目弹窗')">＋ 新增项目</button>
+        <button class="icon-btn" title="更多（汇报 / 知识 / 收藏）" onclick="event.stopPropagation();state.moreOpen=!state.moreOpen;state.addMenuPane=null;render()">⋯</button>
+        <button class="icon-btn" title="设置（Ctrl+,）" onclick="state.settingsOpen=true;render()">⚙</button>
+        ${state.moreOpen ? `<div class="more-pop" onclick="event.stopPropagation()">
+          <button class="menu-item" onclick="openHomePage('reports','汇报')"><span>◷</span> 汇报</button>
+          <button class="menu-item" onclick="openHomePage('knowledge','知识')"><span>◈</span> 知识</button>
+          <button class="menu-item" onclick="openHomePage('bookmarks','收藏')"><span>☆</span> 收藏</button>
+        </div>` : ''}
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="panes${L.split!=='none' ? ' split' : ''}${L.split==='col' ? ' col' : ''}" id="panes-box">
+        ${renderPane('primary')}
+        ${L.split !== 'none' ? `<div class="split-handle" onmousedown="startSplitDrag(event)"></div>${renderPane('secondary')}` : ''}
+      </div>
+    </main>
+
+    <aside class="inspector">
+      <div class="insp-tabs">
+        <button class="insp-tab${state.rightTab==='overview'?' active':''}" onclick="state.rightTab='overview';render()">概览</button>
+        <button class="insp-tab${state.rightTab==='files'?' active':''}" onclick="state.rightTab='files';render()">文件</button>
+        <button class="insp-tab${state.rightTab==='changes'?' active':''}" onclick="state.rightTab='changes';render()">Git${FILES.filter(f=>f.code).length ? ` <span class="git-count-pill">${FILES.filter(f=>f.code).length}</span>` : ''}</button>
+      </div>
+      ${state.rightTab === 'overview' ? (() => {
+        const p = meta.project || PROJECTS[0];
+        return `<div class="insp-ov">
+          <div class="insp-ov-head">
+            <span class="insp-ov-title ellipsis">${esc(p.name)}</span>
+            <span class="tag">${p.type}</span>
+            <button class="icon-btn" title="仓库配置（跳转设置 → 仓库）" onclick="state.settingsOpen=true;state.settingsGroup='repos';state.settingsRepoId='${p.id}';render()">⚙</button>
+          </div>
+          <div class="insp-card">
+            <div class="insp-card-title">常用入口</div>
+            <div class="insp-actions-grid">
+              <button class="insp-act-btn primary" onclick="openTab({kind:'terminal',title:'终端',projectId:'${p.id}'})"><span>&gt;_</span><span>终端</span></button>
+              <button class="insp-act-btn" onclick="openTab({kind:'terminal',title:'Claude Code',projectId:'${p.id}',ai:true})"><span>✦</span><span>AI 终端</span></button>
+              <button class="insp-act-btn" onclick="showToast('已在 Cursor IDE 中打开')"><span>⌘</span><span>Cursor</span></button>
+              <button class="insp-act-btn" onclick="showToast('已打开资源管理器')"><span>📁</span><span>目录</span></button>
+              <button class="insp-act-btn" onclick="openTab({kind:'multica',title:'Multica'})"><span>◈</span><span>Multica</span></button>
+              <button class="insp-act-btn" onclick="openTab({kind:'apifox',title:'Apifox 接口'})"><span>⚡</span><span>接口</span></button>
+              ${p.type==='小程序' ? `<button class="insp-act-btn" onclick="showToast('打开微信开发者工具')"><span>◎</span><span>微信工具</span></button>` : ''}
+              <button class="insp-act-btn" onclick="showToast('打开远程仓库')"><span>↗</span><span>远程</span></button>
+              <button class="insp-act-btn" onclick="showToast('已更新 检索.md')"><span>⌕</span><span>更新检索</span></button>
+            </div>
+          </div>
+          <div class="insp-card">
+            <div class="insp-card-title">脚本 <span class="muted">点击即在主区开日志 Tab</span></div>
+            <div class="insp-script-row"><span class="mono">dev:weapp</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'dev:weapp',projectId:'${p.id}'})">运行</button></div>
+            <div class="insp-script-row"><span class="mono">build:prod</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'build:prod',projectId:'${p.id}'})">运行</button></div>
+            <div class="insp-script-row"><span class="mono">test</span><button class="btn btn-sm" onclick="openTab({kind:'run',title:'test',projectId:'${p.id}'})">运行</button></div>
+          </div>
+          ${p.type==='小程序' ? `<div class="insp-card">
+            <div class="insp-card-title">小程序发版</div>
+            <div class="btn-row">
+              <button class="btn btn-sm" style="flex:1;justify-content:center" onclick="openTab({kind:'run',title:'预览构建',projectId:'${p.id}'})">预览</button>
+              <button class="btn btn-sm btn-primary" style="flex:1;justify-content:center" onclick="openTab({kind:'run',title:'上传体验版',projectId:'${p.id}'})">上传体验版</button>
+            </div>
+          </div>` : ''}
+          <div class="insp-card">
+            <div class="insp-card-title">状态</div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:12px"><span class="dot ok"></span><span>CNB 最近构建成功（2h 前）</span></div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:5px"><span class="dot warn"></span><span>当前分支 ${meta.wt && meta.wt.changes ? '有 '+meta.wt.changes+' 个改动' : '干净'}</span></div>
+          </div>
+        </div>`;
+      })() : state.rightTab === 'changes' ? (() => {
+        const changed = FILES.filter(f => f.code);
+        const chosen = changed.filter(f => state.gitSelected[f.path]);
+        const allChecked = changed.length > 0 && chosen.length === changed.length;
+        const totalAdd = changed.reduce((s, f) => s + f.add, 0);
+        const totalDel = changed.reduce((s, f) => s + f.del, 0);
+        const splitPath = (p) => { const i = p.lastIndexOf('/'); return i < 0 ? [p, ''] : [p.slice(i + 1), p.slice(0, i)]; };
+        const canSubmit = chosen.length > 0 && state.gitCommitMsg.trim().length > 0;
+        return `<div class="git-panel">
+          <div class="git-head">
+            <button class="git-branch-btn" title="切换分支" onclick="showToast('打开分支切换器')">
+              <span>⎇</span>
+              <span class="mono ellipsis">${esc(meta.wt ? meta.wt.label : 'main')}</span>
+              <span class="git-sync-chip mono">↑2 ↓0</span>
+            </button>
+            <div class="git-head-btns">
+              <button class="icon-btn" title="刷新 Git 状态" onclick="showToast('已刷新 Git 状态')">↻</button>
+              <button class="icon-btn" title="Pull（仅快进合并）" onclick="showToast('git pull --ff-only')">↓</button>
+              <button class="icon-btn" title="Push" onclick="showToast('git push')">↑</button>
+              <button class="icon-btn${state.gitMoreOpen?' active':''}" title="更多 Git 操作" onclick="event.stopPropagation();state.gitMoreOpen=!state.gitMoreOpen;state.moreOpen=false;state.addMenuPane=null;render()">⋯</button>
+            </div>
+            ${state.gitMoreOpen ? `<div class="git-more-menu" onclick="event.stopPropagation()">
+              <button class="menu-item" onclick="state.gitMoreOpen=false;showToast('git fetch');render()"><span>⟳</span> Fetch</button>
+              <button class="menu-item" onclick="state.gitMoreOpen=false;showToast('打开新建分支表单');render()"><span>＋</span> 新建分支</button>
+              <button class="menu-item" onclick="state.gitMoreOpen=false;showToast('打开合并分支表单');render()"><span>⑂</span> 合并分支</button>
+              <button class="menu-item" onclick="state.gitMoreOpen=false;state.gitStashOpen=true;showToast('已贮藏当前工作区改动');render()"><span>▤</span> 贮藏全部</button>
+              <button class="menu-item" style="color:var(--red)" onclick="state.gitMoreOpen=false;showToast('确认撤销选中的 ${chosen.length} 个文件？');render()"><span>↶</span> 撤销选中 (${chosen.length})</button>
+              <button class="menu-item" onclick="state.gitMoreOpen=false;showToast('在浏览器打开远程仓库');render()"><span>↗</span> 打开远程仓库</button>
+            </div>` : ''}
+          </div>
+
+          <div class="git-commit-box">
+            <textarea class="git-commit-input" placeholder="提交信息（Ctrl+Enter 提交选中文件，只 commit 不 push）" oninput="state.gitCommitMsg=this.value;const b=this.parentElement.querySelector('.git-commit-submit');if(b)b.dataset.ready=this.value.trim()?1:0" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&${canSubmit}){showToast('已提交 '+${chosen.length}+' 个文件');state.gitCommitMsg='';render()}" >${esc(state.gitCommitMsg)}</textarea>
+            <div class="git-commit-bar">
+              <button class="git-ai-btn" title="根据勾选文件 diff 自动生成提交信息" onclick="state.gitCommitMsg='feat(cart): 支持优惠券叠加计算并补充单测';render()"><span>✦</span> AI 生成</button>
+              <select class="git-writer-sel" onchange="state.gitWriter=this.value">
+                <option value="claude"${state.gitWriter==='claude'?' selected':''}>Claude</option>
+                <option value="cursor"${state.gitWriter==='cursor'?' selected':''}>Cursor</option>
+                <option value="codex"${state.gitWriter==='codex'?' selected':''}>Codex</option>
+              </select>
+              <button class="btn btn-primary git-commit-submit" ${chosen.length===0?'disabled':''} onclick="if(!state.gitCommitMsg.trim()){showToast('请先输入提交信息或点 AI 生成');return}showToast('已提交选中 '+${chosen.length}+' 个文件（不 push）');state.gitCommitMsg='';render()">提交 (${chosen.length})</button>
+            </div>
+          </div>
+
+          <button class="git-all-changes" onclick="openTab({kind:'changes',title:'All Changes',projectId:'${meta.project?.id||'easygoods'}'})">
+            <span>⊞ All Changes</span>
+            <span class="stats"><span class="stat-add">+${totalAdd}</span><span class="stat-del">-${totalDel}</span></span>
+          </button>
+
+          <div class="git-list-scroll">
+            <div class="git-sec-wrap">
+              <div class="git-sec-head" onclick="state.gitChangesOpen=!state.gitChangesOpen;render()">
+                <span>${state.gitChangesOpen ? '▾' : '▸'}</span>
+                <span>改动</span>
+                <span class="git-count-pill">${changed.length}</span>
+                <span class="git-sec-act" onclick="event.stopPropagation()">
+                  <button title="${allChecked?'取消全选':'全选'}" onclick="const next=${!allChecked};FILES.filter(f=>f.code).forEach(f=>state.gitSelected[f.path]=next);render()">${allChecked?'取消':'全选'}</button>
+                  <button title="撤销全部选中改动" onclick="showToast('确认撤销 ${chosen.length} 个文件？')">↶</button>
+                </span>
+              </div>
+              ${state.gitChangesOpen ? changed.map(f => {
+                const [name, dir] = splitPath(f.path);
+                const checked = !!state.gitSelected[f.path];
+                return `<div class="git-file-row" onclick="openTab({kind:'diff',title:'${name}',projectId:'${meta.project?.id||'easygoods'}',path:'${f.path}'})">
+                  <input type="checkbox" ${checked?'checked':''} onclick="event.stopPropagation();state.gitSelected['${f.path}']=!state.gitSelected['${f.path}'];render()" />
+                  <span class="git-file-name ellipsis" title="${esc(f.path)}">${esc(name)}</span>
+                  <span class="git-file-dir ellipsis">${esc(dir)}</span>
+                  <span class="git-file-badge-wrap">
+                    <span class="git-badge ${f.code}" style="margin-left:0">${f.code}</span>
+                  </span>
+                  <span class="git-row-hover" onclick="event.stopPropagation()">
+                    <button class="git-mini-btn" title="打开原文" onclick="openTab({kind:'file',title:'${name}',projectId:'${meta.project?.id||'easygoods'}',path:'${f.path}'})">📄</button>
+                    <button class="git-mini-btn danger" title="撤销该文件改动" onclick="showToast('确认撤销 ${name}？')">↶</button>
+                  </span>
+                </div>`;
+              }).join('') : ''}
+            </div>
+
+            <div class="git-sec-wrap" style="margin-top:8px">
+              <div class="git-sec-head" onclick="state.gitStashOpen=!state.gitStashOpen;render()">
+                <span>${state.gitStashOpen ? '▾' : '▸'}</span>
+                <span>已贮藏</span>
+                <span class="git-count-pill">${STASHES.length}</span>
+              </div>
+              ${state.gitStashOpen ? STASHES.map(s => `<div class="stash-item">
+                <span class="mono muted" style="font-size:10.5px">${s.ref.replace('stash@','')}</span>
+                <span class="ellipsis" title="${esc(s.msg)}">${esc(s.msg)}</span>
+                <span class="muted stash-age" style="margin-left:auto;font-size:10.5px;flex-shrink:0">${s.age}</span>
+                <span class="stash-acts">
+                  <button class="git-mini-btn" title="弹出恢复" onclick="showToast('已弹出 ${s.ref}')">↩</button>
+                  <button class="git-mini-btn danger" title="丢弃" onclick="showToast('确认丢弃 ${s.ref}？')">✕</button>
+                </span>
+              </div>`).join('') : ''}
+            </div>
+
+            <div class="git-sec-wrap" style="margin-top:8px">
+              <div class="git-sec-head" onclick="state.gitHistoryOpen=!state.gitHistoryOpen;render()">
+                <span>${state.gitHistoryOpen ? '▾' : '▸'}</span>
+                <span>历史 · Git Graph</span>
+                <span class="git-count-pill">${GRAPH_COMMITS.length}</span>
+              </div>
+              ${state.gitHistoryOpen ? `
+                <div class="git-graph-filter">
+                  <button class="git-graph-chip${state.gitGraphScope==='all'?' on':''}" onclick="state.gitGraphScope='all';render()">全部分支</button>
+                  <button class="git-graph-chip${state.gitGraphScope==='head'?' on':''}" onclick="state.gitGraphScope='head';render()">当前分支</button>
+                  <span style="flex:1"></span>
+                  <button class="git-mini-btn" title="在主区展开宽视图 Git Graph" onclick="showToast('后续可扩展为主区宽视图 Git Graph Tab')">⤢</button>
+                </div>
+                ${GRAPH_COMMITS.filter(c => state.gitGraphScope==='all' || c.lane===0).map(c => {
+                  const open = state.gitOpenCommit === c.hash;
+                  const laneColor = c.lane === 0 ? 'var(--accent)' : 'var(--green)';
+                  const cx = c.lane === 0 ? 9 : 23;
+                  const lines = c.edges.map(e => {
+                    const x1 = e.f === 0 ? 9 : 23;
+                    const x2 = e.t === 0 ? 9 : 23;
+                    const stroke = e.color === '#b8551e' ? 'var(--accent)' : 'var(--green)';
+                    if (e.half === 'full') return `<line x1="${x1}" y1="0" x2="${x2}" y2="38" stroke="${stroke}" stroke-width="1.8" opacity="0.85" />`;
+                    if (e.half === 'bot') return `<line x1="${x1}" y1="18" x2="${x2}" y2="38" stroke="${stroke}" stroke-width="1.8" opacity="0.85" />`;
+                    if (e.half === 'top') return `<line x1="${x1}" y1="0" x2="${x2}" y2="18" stroke="${stroke}" stroke-width="1.8" opacity="0.85" />`;
+                    return `<path d="M ${x1} 0 C ${x1} 14, ${x2} 10, ${x2} 18" fill="none" stroke="${stroke}" stroke-width="1.8" opacity="0.85" />`;
+                  }).join('');
+                  return `<div>
+                    <div class="git-graph-row${open?' selected':''}" onclick="state.gitOpenCommit=state.gitOpenCommit==='${c.hash}'?null:'${c.hash}';render()">
+                      <svg class="git-graph-svg" width="32" height="38" viewBox="0 0 32 38" aria-hidden="true">
+                        ${lines}
+                        <circle cx="${cx}" cy="18" r="${c.refs.some(r=>r.kind==='head')?4.2:3.4}" fill="${laneColor}" stroke="var(--bg-rail)" stroke-width="1.5" />
+                      </svg>
+                      <div class="git-graph-meta">
+                        <div class="git-graph-line1">
+                          <span class="git-graph-subj ellipsis" title="${esc(c.subj)}">${esc(c.subj)}</span>
+                        </div>
+                        <div class="git-graph-line2">
+                          <span class="mono">${c.hash}</span>
+                          ${c.refs.slice(0,2).map(r => `<span class="git-ref-pill ${r.kind}">${esc(r.t)}</span>`).join('')}
+                          <span style="margin-left:auto;flex-shrink:0">${c.time}</span>
+                        </div>
+                      </div>
+                    </div>
+                    ${open ? `<div class="git-commit-files">
+                      ${c.files.map(f => `<button class="git-commit-file" onclick="openTab({kind:'diff',title:'${f.p.split('/').pop()} (${c.hash})',projectId:'${meta.project?.id||'easygoods'}',path:'${f.p}'})">
+                        <span class="git-badge ${f.c}" style="margin-left:0">${f.c}</span>
+                        <span class="mono ellipsis">${esc(f.p)}</span>
+                      </button>`).join('')}
+                    </div>` : ''}
+                  </div>`;
+                }).join('')}
+              ` : ''}
+            </div>
+          </div>
+        </div>`;
+      })() : `<div class="insp-body">
+        <div class="muted" style="font-size:11px;margin:2px 4px 8px">点击在聚焦分屏打开预览 Tab</div>
+        ${FILES.map(f => `<button class="insp-row" onclick="openTab({kind:'file',title:'${f.path.split('/').pop()}',projectId:'${meta.project?.id||'easygoods'}',path:'${f.path}'})">
+          <span>📄</span><span class="mono ellipsis">${esc(f.path)}</span>
+          ${f.code ? `<span class="git-badge ${f.code}">${f.code}</span>` : ''}
+        </button>`).join('')}
+      </div>`}
+    </aside>
+  </div>
+  ${state.settingsOpen ? renderSettings() : ''}
+  ${state.cmdOpen ? renderCmdPalette() : ''}
+  ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''}`;
+}
+
+function startSplitDrag(e) {
+  e.preventDefault();
+  const box = document.getElementById('panes-box').getBoundingClientRect();
+  const L = layout();
+  const move = ev => {
+    const raw = L.split === 'row' ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
+    L.ratio = Math.max(0.25, Math.min(0.75, raw));
+    render();
+  };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
+window.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); state.cmdOpen = !state.cmdOpen; state.cmdQuery = ''; render(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); state.settingsOpen = !state.settingsOpen; render(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); state.rightOpen = !state.rightOpen; render(); }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); toggleSplit('row'); }
+  if (e.key === 'Escape') {
+    if (state.cmdOpen) { state.cmdOpen = false; render(); }
+    else if (state.settingsOpen) { state.settingsOpen = false; render(); }
+    else if (state.moreOpen || state.addMenuPane || state.gitMoreOpen) { state.moreOpen = false; state.addMenuPane = null; state.gitMoreOpen = false; render(); }
+  }
+});
+
+render();
+</script>
+</body>
+</html>

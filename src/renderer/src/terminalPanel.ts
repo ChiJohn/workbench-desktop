@@ -1,6 +1,30 @@
 import type { ShellKind } from '../../shared/types'
 
 export type TerminalTab = { kind: 'run' | 'shell'; id: string }
+export type LogDock = 'workspace' | 'bottom' | 'right' | 'left' | 'maximized'
+
+export function readTerminalDock(value: string | null): LogDock {
+  return value === 'bottom' || value === 'right' || value === 'left' || value === 'maximized' ? value : 'workspace'
+}
+
+export function terminalWorktreeKey(cwd: string): string {
+  return cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+export function selectWorktreeTab(
+  tabs: readonly TerminalTab[],
+  requested: TerminalTab | null,
+  rememberedShell?: string,
+  latestRunningShell?: string
+): TerminalTab | null {
+  const shell = (id?: string) => id ? tabs.find((tab) => tab.kind === 'shell' && tab.id === id) : undefined
+  return tabs.find((tab) => tab.kind === requested?.kind && tab.id === requested.id)
+    ?? shell(rememberedShell)
+    ?? shell(latestRunningShell)
+    ?? [...tabs].reverse().find((tab) => tab.kind === 'shell')
+    ?? tabs.at(-1)
+    ?? null
+}
 
 export const SHELL_CHOICES: ReadonlyArray<{ kind: ShellKind; label: string }> = [
   { kind: 'powershell', label: 'PowerShell' },

@@ -86,6 +86,8 @@ export interface GitWorktree {
   branch: string | null
   detached: boolean
   bare: boolean
+  /** git worktree list 标记的 prunable（目录或 .git 链接已失效） */
+  prunable?: boolean
 }
 
 export interface ProjectWorktreeCreate {
@@ -99,7 +101,23 @@ export interface ProjectWorktreeRow extends GitWorktree {
   main: boolean
   available: boolean
   changes: number | null
+  ahead?: number
+  behind?: number
+  /** 无法安全移除时的原因 */
   removalBlock?: string
+  /** 是否可通过「强制移除」清理（如脏工作区或分离 HEAD，但不含主工作树与正在使用的目录） */
+  forceRemovable?: boolean
+}
+
+export interface ProjectWorktreeRemoveOptions {
+  force?: boolean
+  deleteBranch?: boolean
+}
+
+export interface ProjectWorktreeRemoveResult {
+  deletedBranch: string | null
+  unlinked: string[]
+  warning?: string
 }
 
 export interface ProjectWorktreeOverview {
@@ -130,6 +148,10 @@ export interface HistoryCommit {
   time: string
   author: string
   subject: string
+  /** 父提交 hash 列表，用于绘制 Git Graph */
+  parents?: string[]
+  /** 原始装饰引用（如 "HEAD -> main, origin/main"） */
+  refs?: string[]
 }
 
 export interface HistoryPage {
@@ -138,8 +160,10 @@ export interface HistoryPage {
 }
 
 export interface HistoryQuery {
-  /** 分支或远程引用，只用于查看 */
+  /** 分支或远程引用，只用于查看；all 为 true 时忽略 */
   ref: string
+  /** 为 true 时展示全部分支拓扑（--all --topo-order） */
+  all?: boolean
   author?: string
   /** 有值时只看这个文件的历史，路径相对项目目录 */
   path?: string
@@ -256,10 +280,37 @@ export interface RepoPrefs {
   miniprogramRoot?: string
   /** 当前查看的 git worktree。空着表示登记的仓库目录 */
   worktreePath?: string
+  /** 新建 worktree 时自动共享的 gitignored 相对路径（目录建 junction/symlink，文件拷贝） */
+  worktreeSharedPaths?: string[]
   /** 构建脚本名 → 别名 / 隐藏 */
   releaseEnvs?: Record<string, ReleaseEnvOverride>
   lastUploadVersion?: string
 }
+
+export interface WorktreeSharedResult {
+  linked: string[]
+  skipped: { path: string; reason: string }[]
+}
+
+export interface ProjectFileEntry {
+  path: string
+  name: string
+  kind: 'dir' | 'file'
+  size?: number
+  mtimeMs?: number
+  ignored?: boolean
+}
+
+export interface ProjectFileListResult {
+  dir: string
+  entries: ProjectFileEntry[]
+  truncated: boolean
+}
+
+export type ProjectFilePreview =
+  | { kind: 'text'; path: string; size: number; text: string; truncated: boolean; isMarkdown: boolean }
+  | { kind: 'image'; path: string; size: number; mime: string; dataUrl: string }
+  | { kind: 'binary'; path: string; size: number; reason: string }
 
 export interface ReleaseEnvOverride {
   label?: string
@@ -357,72 +408,6 @@ export interface CnbSummaryItem {
   error?: string
 }
 
-export type UaDataDirName = '.ua' | '.understand-anything'
-export type UaGraphLocation = 'vault' | 'repo'
-
-export interface UaGraphSummary {
-  analyzedAt: string | null
-  gitCommitHash: string | null
-  description: string | null
-  nodeCount: number
-  edgeCount: number
-  layerCount: number
-  tourCount: number
-  hasDomainGraph: boolean
-}
-
-export interface UaPluginInfo {
-  installed: boolean
-  claudeUnderstandCmd: string
-  claudeDomainCmd: string
-  claudeKnowledgeCmd: string
-}
-
-export interface UaGraphStatus {
-  hasGraph: boolean
-  location: UaGraphLocation | null
-  dataDir: UaDataDirName | null
-  graphRel: string | null
-  /** 仓库目录下是否留有 .ua 临时/残留目录，可一键迁入 Vault 并清理 */
-  hasRepoResidue: boolean
-  summary: UaGraphSummary | null
-  viewerUrl: string | null
-  plugin: UaPluginInfo
-}
-
-export interface UaSyncResult {
-  vaultRel: string
-  movedFiles: string[]
-  cleanedRepo: boolean
-}
-
-export interface UaTerminalPlan {
-  shellLine: string
-  vaultRel: string
-}
-
-export interface UaDashboardOpen {
-  url: string
-}
-
-export interface UaImpactedItem {
-  id: string
-  name: string
-  filePath: string | null
-  type: string
-  summary: string
-  /** caller：依赖/调用了本次改动文件（上游易受波及）；callee：被本次改动文件调用/引用 */
-  relation: 'caller' | 'callee'
-  edgeTypes: string[]
-}
-
-export interface UaDiffImpact {
-  graphRel: string
-  matchedFiles: string[]
-  untrackedFiles: string[]
-  impacted: UaImpactedItem[]
-}
-
 export interface QuickLink {
   name: string
   url: string
@@ -474,6 +459,10 @@ export interface Prefs {
 
 export type ReportKind = 'daily' | 'weekly' | 'monthly'
 export type ReportWriter = 'claude' | 'cursor' | 'codex'
+
+export type CommitMessageSuggestion =
+  | { source: 'ai'; message: string }
+  | { source: 'local'; message: string; reason: string }
 export type AssistantMode = 'ask' | 'act'
 
 export interface AssistantPrefs {
@@ -1046,3 +1035,60 @@ export interface ReleaseJob {
 export interface PrefsPatch extends Partial<Omit<Prefs, 'repos'>> {
   repos?: Record<string, RepoPrefs>
 }
+
+export type AgentProvider = 'cursor' | 'acp' | 'claude' | 'codex'
+export type AgentChatMode = 'ask' | 'agent'
+
+export interface AgentProviderInfo {
+  id: AgentProvider
+  label: string
+  /** 当前是否可在 Chat Tab 中直接运行 */
+  chatReady: boolean
+  /** 当前是否可一键在终端 Tab 中启动 */
+  terminalReady: boolean
+  /** CLI 安装目录（如 cursor-agent 版本目录），用于跨 shell 直接启动 */
+  installDir?: string
+  reason?: string
+}
+
+export interface AgentToolCall {
+  id: string
+  name: string
+  summary?: string
+  status: 'running' | 'ok' | 'error'
+}
+
+export interface AgentChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  thinking?: string
+  toolCalls?: AgentToolCall[]
+  timestamp: number
+  streaming?: boolean
+}
+
+export interface AgentChatSession {
+  id: string
+  projectId: string
+  cwd: string
+  provider: AgentProvider
+  mode: AgentChatMode
+  model: string | null
+  remoteSessionId: string | null
+  status: 'idle' | 'running' | 'error'
+  error: string | null
+  messages: AgentChatMessage[]
+  createdAt: number
+}
+
+export type AgentChatEvent =
+  | { type: 'session'; session: AgentChatSession }
+  | { type: 'meta'; sessionId: string; model?: string; remoteSessionId?: string }
+  | { type: 'thinking_delta'; sessionId: string; messageId: string; text: string }
+  | { type: 'message_delta'; sessionId: string; messageId: string; text: string }
+  | { type: 'message_replace'; sessionId: string; messageId: string; text: string }
+  | { type: 'tool_call'; sessionId: string; messageId: string; tool: AgentToolCall }
+  | { type: 'turn_done'; sessionId: string; messageId: string }
+  | { type: 'error'; sessionId: string; messageId?: string; message: string }
+  | { type: 'closed'; sessionId: string }

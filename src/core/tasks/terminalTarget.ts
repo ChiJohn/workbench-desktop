@@ -9,6 +9,7 @@ import type {
 import { mapLimit } from '../concurrency'
 import type { GitService } from '../git/gitService'
 import { pickWorktree } from '../git/worktrees'
+import { applyWorktreeSharedPaths } from '../git/worktreeShared'
 import { AppError } from '../result'
 
 /** Machine-local: never restored from or backed up to the Vault. */
@@ -45,7 +46,8 @@ export class TerminalTargetService {
   constructor(
     private readonly git: Pick<GitService, 'status' | 'worktrees' | 'commonDir' | 'branches' | 'addWorktree'>,
     private readonly bindings: TerminalBindingStore,
-    private readonly managedRoot: string
+    private readonly managedRoot: string,
+    private readonly sharedPathsFor?: (projectId: string) => readonly string[] | undefined
   ) {}
 
   binding(key: string | undefined): TerminalTaskBinding | null {
@@ -117,6 +119,7 @@ export class TerminalTargetService {
       }
       mkdirSync(dirname(cwd), { recursive: true })
       await this.git.addWorktree(repoPath, cwd, branch, selection.baseRef, selection.checkoutExisting)
+      applyWorktreeSharedPaths(repoPath, cwd, this.sharedPathsFor?.(project.id))
       const { target } = await this.inspect(cwd, gitCommonDir)
       this.checkRevision(target, { cwd, branch })
       const created: TerminalTaskBinding = { ...target, projectId: project.id, repoPath, gitCommonDir, mode: 'worktree' }

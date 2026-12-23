@@ -4,7 +4,8 @@ import type { StatusMap } from '../../../shared/ipc'
 import type { CnbSummaryItem, Project, TapdItem } from '../../../shared/types'
 import { CnbBadge } from './CnbCard'
 import { healthOf, relativeTime, statusTone, TYPE_LABELS } from '../format'
-import { useMulticaPageUrl, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
+import { useQueryClient } from '@tanstack/react-query'
+import { qk, useFetchAll, useMulticaPageUrl, useMulticaWebIssues, useOpenMulticaIssue } from '../queries'
 import { recentWorkKey } from '../../../shared/recentWork'
 import { openRecentWork, recentWorkLabel, RECENT_GROUP_LABELS } from '../recentWork'
 import { useAttentionIgnore } from '../stores/attention'
@@ -25,6 +26,8 @@ interface Props {
 const ATTENTION_PREVIEW_COUNT = 6
 
 export function Overview({ projects, status, builds, tasks, loading }: Props) {
+  const qc = useQueryClient()
+  const fetchAll = useFetchAll(projects)
   const [expanded, setExpanded] = useState(false)
   const [showIgnored, setShowIgnored] = useState(false)
   const [projectQuery, setProjectQuery] = useState('')
@@ -99,6 +102,25 @@ export function Overview({ projects, status, builds, tasks, loading }: Props) {
         <span className="hint tnum">
           {projects.length} 个项目{loading ? ' · 正在刷新状态…' : ''}
         </span>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={fetchAll.isPending}
+          onClick={() => fetchAll.mutate()}
+        >
+          {fetchAll.isPending ? 'Fetch 中…' : 'Fetch 全部'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-small btn-ghost"
+          onClick={() => {
+            void qc.invalidateQueries({ queryKey: qk.registry })
+            void qc.invalidateQueries({ queryKey: qk.status })
+          }}
+        >
+          刷新
+        </button>
       </div>
       <div className="kpi-strip">
         <button

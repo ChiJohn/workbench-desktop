@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs'
 import { lstat, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirsMatch } from '../../shared/aiTerminal'
 import type {
   BranchList,
   CommitFileChange,
@@ -15,7 +17,8 @@ import { execCommand } from '../exec'
 import { AppError } from '../result'
 import { parseBranchList, parseLastCommit, parseStatusV2 } from './parseStatus'
 import { parseWorktreeList } from './worktrees'
-import type { GitWorktree } from '../../shared/types'
+import type { GitWorktree, ProjectWorktreeRemoveOptions, ProjectWorktreeRemoveResult, WorktreeSharedResult } from '../../shared/types'
+import { applyWorktreeSharedPaths, cleanWorktreeSharedPaths } from './worktreeShared'
 
 const QUICK_TIMEOUT = 10_000
 const SWITCH_TIMEOUT = 30_000
@@ -131,8 +134,29 @@ export function parseHistory(out: string): HistoryPage['commits'] {
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [hash = '', short = '', time = '', author = '', ...subject] = record.split('\x1f')
-      return { hash, short, time, author, subject: subject.join('\x1f') }
+      const [hash = '', short = '', time = '', author = '', parentsRaw = '', refsRaw = '', ...subject] =
+        record.split('\x1f')
+      const parents = parentsRaw.trim() ? parentsRaw.trim().split(/\s+/).filter(Boolean) : undefined
+      const refs = refsRaw.trim() ? [refsRaw.trim()] : undefined
+      // 兼容旧格式（无 parents/refs 列）
+      if (subject.length === 0) {
+        return {
+          hash,
+          short,
+          time,
+          author,
+          subject: refsRaw ? `${parentsRaw}\x1f${refsRaw}` : parentsRaw
+        }
+      }
+      return {
+        hash,
+        short,
+        time,
+        author,
+        subject: subject.join('\x1f'),
+        ...(parents ? { parents } : {}),
+        ...(refs ? { refs } : {})
+      }
     })
     .filter((commit) => commit.hash)
 }
@@ -194,7 +218,11 @@ export class GitService {
     throw new AppError('WORKTREE_MISSING', '工作树目录已失效或不属于此项目，请刷新')
   }
 
-  async createProjectWorktree(repoPath: string, input: ProjectWorktreeCreate): Promise<void> {
+  async createProjectWorktree(
+    repoPath: string,
+    input: ProjectWorktreeCreate,
+    sharedPaths?: readonly string[]
+  ): Promise<WorktreeSharedResult> {
     const path = input.cwd.trim()
     if (!isAbsolute(path) || /[\x00-\x1f]/.test(path) || path.endsWith(sep)) {
       throw new AppError('WORKTREE_PATH', '请输入新工作树的绝对路径')
@@ -216,11 +244,52 @@ export class GitService {
     })
     if (exists) throw new AppError('WORKTREE_PATH', '目标目录已存在，请使用一个新目录')
     await this.addWorktree(repoPath, cwd, input.branch.trim(), input.baseRef, input.checkoutExisting)
+    return applyWorktreeSharedPaths(repoPath, cwd, sharedPaths)
   }
 
-  async removeProjectWorktree(repoPath: string, cwd: string, protectedPaths: string[]): Promise<void> {
+  async removeProjectWorktree(
+    repoPath: string,
+    cwd: string,
+    protectedPaths: string[],
+    opts?: ProjectWorktreeRemoveOptions & { sharedPaths?: readonly string[] }
+  ): Promise<ProjectWorktreeRemoveResult> {
+    if (!isAbsolute(cwd)) throw new AppError('WORKTREE_MISSING', '请选择项目中的工作树')
+    const trees = await this.worktrees(repoPath)
+    const [main] = trees
+    const resolvedInput = await this.worktreeDirectory(cwd)
+    let listedIndex = -1
+    for (let i = 0; i < trees.length; i++) {
+      const treeDir = await this.worktreeDirectory(trees[i].path)
+      if (!relative(treeDir, resolvedInput)) {
+        listedIndex = i
+        break
+      }
+    }
+    const listed = listedIndex >= 0 ? trees[listedIndex] : undefined
+    if (listed && (listed.prunable || !existsSync(join(resolvedInput, '.git')))) {
+      if (!main || listedIndex === 0) throw new AppError('MAIN_WORKTREE', '不能移除主工作树')
+      for (const path of protectedPaths) {
+        const inside = relative(resolvedInput, await this.worktreeDirectory(path))
+        if (!inside || (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
+          throw new AppError('WORKTREE_IN_USE', '有项目、任务或终端正在使用此目录，不能移除')
+        }
+      }
+      if (!opts?.force) {
+        throw new AppError('WORKTREE_PRUNABLE', '该工作树的 .git 链接已失效，请点「清理失效记录」或勾选「强制移除」')
+      }
+      const unlinked = cleanWorktreeSharedPaths(repoPath, resolvedInput, opts?.sharedPaths)
+      await this.pruneWorktrees(repoPath)
+      const stillListed = (await this.worktrees(repoPath)).some((t) => dirsMatch(t.path, listed.path))
+      if (stillListed) {
+        await this.runWorktreeRemove(repoPath, listed.path, true)
+      }
+      const warning = existsSync(resolvedInput)
+        ? `已清理失效 git 记录；残留目录仍保留在磁盘上，如需释放空间请手动删除：${resolvedInput}`
+        : undefined
+      return { deletedBranch: null, unlinked, warning }
+    }
+
     const target = await this.requireWorktree(repoPath, cwd)
-    const [main] = await this.worktrees(repoPath)
     if (!main || !relative(await this.worktreeDirectory(main.path), target)) {
       throw new AppError('MAIN_WORKTREE', '不能移除主工作树')
     }
@@ -231,10 +300,50 @@ export class GitService {
       }
     }
     const status = await this.status(target)
-    if (!status.branch) throw new AppError('DETACHED_WORKTREE', '请先为分离 HEAD 保存本地分支，再移除此工作树')
-    const changes = await this.run(target, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], QUICK_TIMEOUT)
-    if (changes.trim()) throw new AppError('DIRTY_WORKTREE', '工作树含有本地改动或未跟踪文件（含忽略项），不能移除')
-    await this.run(repoPath, ['worktree', 'remove', '--', target], SWITCH_TIMEOUT)
+    const branchToDelete = opts?.deleteBranch ? status.branch : null
+    // 总是先安全解链 junction / 未改动的共享文件，既避免正常移除被 --ignored 拦截，也防止 Windows --force 误触主仓库目录
+    const unlinked = cleanWorktreeSharedPaths(repoPath, target, opts?.sharedPaths)
+    if (!opts?.force) {
+      if (!status.branch) throw new AppError('DETACHED_WORKTREE', '请先为分离 HEAD 保存本地分支，或勾选「强制移除」')
+      const changes = await this.run(target, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], QUICK_TIMEOUT)
+      if (changes.trim()) throw new AppError('DIRTY_WORKTREE', '工作树含有本地改动或未跟踪文件（含忽略项），请先清理或勾选「强制移除」')
+    }
+    await this.runWorktreeRemove(repoPath, target, Boolean(opts?.force))
+
+    let deletedBranch: string | null = null
+    let warning: string | undefined
+    if (branchToDelete) {
+      try {
+        await this.run(repoPath, ['branch', opts?.force ? '-D' : '-d', '--', branchToDelete], QUICK_TIMEOUT)
+        deletedBranch = branchToDelete
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        warning = `工作树已移除，但删除分支「${branchToDelete}」失败：${msg}`
+      }
+    }
+    return { deletedBranch, unlinked, warning }
+  }
+
+  private async runWorktreeRemove(repoPath: string, target: string, force: boolean): Promise<void> {
+    const args = force
+      ? ['-c', 'core.longpaths=true', 'worktree', 'remove', '--force', '--', target]
+      : ['-c', 'core.longpaths=true', 'worktree', 'remove', '--', target]
+    try {
+      await this.run(repoPath, args, SWITCH_TIMEOUT)
+    } catch (error) {
+      const detail = error instanceof AppError ? (error.detail ?? '') : ''
+      const msg = error instanceof Error ? `${error.message} ${detail}` : String(error)
+      if (!force || !/filename too long/i.test(msg)) throw error
+      // Windows git 即使开启 core.longpaths 仍可能在删除深层 pnpm node_modules 时报 Filename too long；
+      // 此时已确认 target 非主工作树/非使用中且共享项已解链，用 Node rm（支持长路径且不递归 junction）兜底并 prune 记录。
+      await rm(target, { recursive: true, force: true })
+      await this.pruneWorktrees(repoPath).catch(() => undefined)
+    }
+  }
+
+  /** 清理已被外部删除目录的失效 worktree 记录 */
+  async pruneWorktrees(repoPath: string): Promise<string> {
+    return (await this.run(repoPath, ['worktree', 'prune', '--verbose'], QUICK_TIMEOUT)).trim()
   }
 
   async addWorktree(repoPath: string, cwd: string, branch: string, baseRef: string, checkoutExisting = false): Promise<void> {
@@ -368,25 +477,35 @@ export class GitService {
     return out.length > DIFF_MAX_BYTES ? `${out.slice(0, DIFF_MAX_BYTES)}\n…（diff 过长，已截断）` : out
   }
 
-  /** 汇总选中文件的 diff 片段与最近提交标题，供 AI 生成 commit message（单次批量 git diff 避免逐文件起进程） */
+  /** 汇总选中文件的 diff 片段、分支名与最近提交标题，供 AI 生成 commit message（参考 Orca：minimal diff + 过滤锁文件/产物 + 大 diff 退回文件摘要） */
   async commitMaterial(
     repoPath: string,
     files: string[],
-    maxTotalChars = 4_500
-  ): Promise<{ files: WorktreeChange[]; diff: string; recentSubjects: string[] }> {
+    maxTotalChars = 8_000
+  ): Promise<{ files: WorktreeChange[]; diff: string; recentSubjects: string[]; branch: string | null }> {
     if (!files.length) throw new AppError('INVALID_COMMIT', '请先勾选要提交的文件')
     const [matched, root] = await Promise.all([this.requireChanged(repoPath, files), this.toplevel(repoPath)])
-    const tracked = matched.filter((f) => f.code !== '??').map((f) => f.path)
-    const untracked = matched.filter((f) => f.code === '??').map((f) => f.path)
+    const noisy = (p: string) =>
+      /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb|dist\/|build\/)|(?:\.map|\.min\.js|\.min\.css|\.snap|\.tsbuildinfo)$/i.test(
+        p.replace(/\\/g, '/')
+      )
+    const tracked = matched.filter((f) => f.code !== '??' && !noisy(f.path)).map((f) => f.path)
+    const untracked = matched.filter((f) => f.code === '??' && !noisy(f.path)).map((f) => f.path)
 
-    const [recentOut, trackedDiff] = await Promise.all([
+    const [branchOut, recentOut, trackedDiff] = await Promise.all([
+      this.run(root, ['rev-parse', '--abbrev-ref', 'HEAD'], QUICK_TIMEOUT).catch(() => ''),
       this.run(root, ['log', '-5', '--format=%s'], QUICK_TIMEOUT).catch(() => ''),
       tracked.length > 0
-        ? this.run(root, ['-c', 'core.quotepath=off', 'diff', 'HEAD', '--unified=1', '--', ...tracked], QUICK_TIMEOUT).catch(
-            () =>
-              this.run(root, ['-c', 'core.quotepath=off', 'diff', '--cached', '--unified=1', '--', ...tracked], QUICK_TIMEOUT).catch(
-                () => ''
-              )
+        ? this.run(
+            root,
+            ['-c', 'core.quotepath=off', 'diff', 'HEAD', '--patch', '--minimal', '--no-color', '--no-ext-diff', '--unified=1', '--', ...tracked],
+            QUICK_TIMEOUT
+          ).catch(() =>
+            this.run(
+              root,
+              ['-c', 'core.quotepath=off', 'diff', '--cached', '--patch', '--minimal', '--no-color', '--no-ext-diff', '--unified=1', '--', ...tracked],
+              QUICK_TIMEOUT
+            ).catch(() => '')
           )
         : Promise.resolve('')
     ])
@@ -414,10 +533,12 @@ export class GitService {
       if (excerpt) chunks.push(`新文件 ${p}:\n${excerpt}`)
     }
 
+    const branchRaw = branchOut.trim()
     return {
       files: matched,
       diff: chunks.join('\n\n'),
-      recentSubjects
+      recentSubjects,
+      branch: branchRaw && branchRaw !== 'HEAD' ? branchRaw : null
     }
   }
 
@@ -502,20 +623,21 @@ export class GitService {
 
   /** 查看某条引用的提交，不切换工作区。子目录下只包含碰到该目录的提交。 */
   async history(repoPath: string, opts: HistoryQuery): Promise<HistoryPage> {
-    const ref = assertRev(opts.ref)
     const limit = Math.min(HISTORY_PAGE, Math.max(1, Math.floor(opts.limit ?? HISTORY_PAGE)))
     const skip = Math.max(0, Math.floor(opts.skip ?? 0))
     const path = assertPath(opts.path)
-    const args = [
-      '-c',
-      'core.quotepath=off',
-      'log',
-      ref,
+    const args = ['-c', 'core.quotepath=off', 'log']
+    if (opts.all) {
+      args.push('--all', '--topo-order')
+    } else {
+      args.push(assertRev(opts.ref))
+    }
+    args.push(
       '-n',
       String(limit + 1),
       `--skip=${skip}`,
-      '--format=%x1e%H%x1f%h%x1f%aI%x1f%an%x1f%s'
-    ]
+      '--format=%x1e%H%x1f%h%x1f%aI%x1f%an%x1f%P%x1f%D%x1f%s'
+    )
     const author = opts.author?.trim()
     if (author) args.push(`--author=${escapeAuthor(author)}`)
     args.push('--', path ?? '.')

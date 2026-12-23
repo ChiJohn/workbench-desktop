@@ -13,7 +13,7 @@ import {
   type Raw
 } from './normalize'
 import { batchTransitionChoices } from './batchTransition'
-import { closesTapd } from './closing'
+import { closesTapd, returnsOwnerToCreator } from './closing'
 import type { TapdClient } from './tapdClient'
 
 const WORKSPACE_CONCURRENCY = 3
@@ -190,7 +190,7 @@ export class TapdService {
       current_user: author
     }
     let owners = item.owners
-    if (target.label === '已解决') {
+    if (returnsOwnerToCreator(to, target.label)) {
       const creator = await this.creatorOf(item)
       if (!creator) throw new AppError('TAPD_NO_CREATOR', '这张单没有创建人，不能把处理人改过去')
       body[entity.ownerField] = creator

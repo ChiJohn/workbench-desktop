@@ -26,7 +26,18 @@ const claudeArgs = (tools: string, fast = false) => [
   '--tools',
   tools,
   '--no-session-persistence',
-  ...(fast ? ['--strict-mcp-config', '--effort', 'low', '--setting-sources', 'user'] : [])
+  ...(fast
+    ? [
+        '--strict-mcp-config',
+        '--disable-slash-commands',
+        '--effort',
+        'low',
+        '--setting-sources',
+        'user',
+        '--settings',
+        JSON.stringify({ disableAllHooks: true })
+      ]
+    : [])
 ]
 const CLAUDE_EXE = join('node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
 
@@ -46,7 +57,7 @@ const versionKey = (name: string) => {
 }
 
 /** custom 可以是 cursor-agent 安装目录（含 versions）或某个版本目录 */
-function findCursorAgent(custom: string | undefined, env: NodeJS.ProcessEnv, fs: WriterFs): string | null {
+export function findCursorAgent(custom: string | undefined, env: NodeJS.ProcessEnv, fs: WriterFs): string | null {
   const root = custom || (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'cursor-agent') : '')
   if (!root) return null
   const usable = (dir: string) => fs.exists(join(dir, 'node.exe')) && fs.exists(join(dir, 'index.js'))
@@ -63,6 +74,17 @@ function findCursorAgent(custom: string | undefined, env: NodeJS.ProcessEnv, fs:
 
 const CODEX_JS = join('node_modules', '@openai', 'codex', 'bin', 'codex.js')
 const CODEX_ARGS = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only']
+const CODEX_FAST_ARGS = [
+  'exec',
+  '--ephemeral',
+  '--skip-git-repo-check',
+  '--sandbox',
+  'read-only',
+  '-c',
+  'model_reasoning_effort=low',
+  '-c',
+  'mcp_servers={}'
+]
 
 /** npm 全局安装只有 codex.cmd。Windows 上直接 spawn .cmd 会得到 EINVAL，改跑同目录的 node.exe */
 function codexCommand(file: string, fs: WriterFs): { command: string; prefix: string[] } | null {
@@ -114,7 +136,12 @@ export function resolveWriter(
   if (writer === 'codex') {
     const found = findCodex(opts.codexPath, env, fs)
     if (!found) throw new AppError('REPORT_WRITER_MISSING', '找不到 Codex CLI（codex.exe），可在设置「汇报」中指定路径')
-    return { writer, command: found.command, args: [...found.prefix, ...CODEX_ARGS], format: 'text' }
+    return {
+      writer,
+      command: found.command,
+      args: [...found.prefix, ...(opts.profile === 'fast' ? CODEX_FAST_ARGS : CODEX_ARGS)],
+      format: 'text'
+    }
   }
   const dir = findCursorAgent(opts.cursorAgentPath?.trim(), env, fs)
   if (!dir) throw new AppError('REPORT_WRITER_MISSING', '找不到 cursor-agent，可在设置「汇报」中指定安装目录')
@@ -154,7 +181,14 @@ export interface WriterDeps {
   kill(pid: number): Promise<void>
   timeoutMs?: number
   busyMessage?: string
+  failFastAuth?: boolean
 }
+
+const isAuthError = (text: string) =>
+  /\b(?:not logged in|not authenticated|authentication (?:failed|required|error)|unauthenticated|unauthorized|invalid (?:api[ -]?key|access token)|(?:status(?: code)?|http|api error)\s*:?\s*(?:401|403)\b)\b/i.test(text)
+
+const isLimitError = (text: string) =>
+  /\b(?:hit your usage limit|usage limit|quota exceeded|insufficient[_ ]quota|rate[_ ]limit(?:ed)?|(?:status(?: code)?|http|api error)\s*:?\s*429\b)\b/i.test(text)
 
 /** 同一时间只跑一个写稿进程 */
 export class ReportWriterRunner {
@@ -181,8 +215,11 @@ export class ReportWriterRunner {
       let stderr = ''
       let buffer = ''
       let result: { ok: boolean; text: string } | null = null
-      let stopped: 'REPORT_CANCELLED' | 'REPORT_WRITER_TIMEOUT' | null = null
       let settled = false
+      let retryStatus: number | undefined
+      const timeoutMs = this.deps.timeoutMs ?? WRITER_TIMEOUT_MS
+      const authError = () => new AppError('REPORT_WRITER_AUTH', `${label} 认证失败，请检查 CLI 登录状态或 API 凭据`)
+      const limitError = () => new AppError('REPORT_WRITER_LIMIT', `${label} 已达用量或频率上限，请稍后再试或切换其他 CLI`)
 
       const finish = (fn: () => void) => {
         if (settled) return
@@ -191,19 +228,20 @@ export class ReportWriterRunner {
         this.current = null
         fn()
       }
-      const stop = (code: 'REPORT_CANCELLED' | 'REPORT_WRITER_TIMEOUT') => {
-        if (stopped || settled) return
-        stopped = code
-        if (child.pid) void this.deps.kill(child.pid)
-        finish(() =>
-          reject(code === 'REPORT_CANCELLED' ? new AppError(code, '已取消生成') : new AppError(code, `${label} 超过 ${Math.round((this.deps.timeoutMs ?? WRITER_TIMEOUT_MS) / 60_000)} 分钟未完成`))
-        )
+      const abort = (error: AppError) => {
+        finish(() => {
+          if (child.pid) void this.deps.kill(child.pid).catch(() => undefined)
+          reject(error)
+        })
       }
-      const timer = setTimeout(() => stop('REPORT_WRITER_TIMEOUT'), this.deps.timeoutMs ?? WRITER_TIMEOUT_MS)
-      this.current = { child, stop }
+      const timer = setTimeout(() => {
+        const status = retryStatus ? `（服务最近返回 HTTP ${retryStatus}）` : ''
+        abort(new AppError('REPORT_WRITER_TIMEOUT', `${label} 在 ${timeoutMs / 1000} 秒内未完成${status}`))
+      }, timeoutMs)
+      this.current = { child, stop: (code) => abort(new AppError(code, '已取消生成')) }
 
       const onLine = (line: string) => {
-        if (!line.trim()) return
+        if (settled || !line.trim()) return
         let ev: StreamEvent
         try {
           ev = JSON.parse(line) as StreamEvent
@@ -211,7 +249,12 @@ export class ReportWriterRunner {
           return
         }
         if (ev.type === 'system' && ev.subtype === 'init') onProgress(`${label} 已启动，等待模型输出…`)
-        else if (ev.type === 'system' && ev.subtype === 'api_retry') onProgress(`接口返回 ${ev.error_status ?? '错误'}，第 ${ev.attempt}/${ev.max_retries} 次重试`)
+        else if (ev.type === 'system' && ev.subtype === 'api_retry') {
+          retryStatus = typeof ev.error_status === 'number' ? ev.error_status : undefined
+          if (this.deps.failFastAuth && (retryStatus === 401 || retryStatus === 403)) abort(authError())
+          else if (this.deps.failFastAuth && retryStatus === 429) abort(limitError())
+          else onProgress(`接口返回 ${ev.error_status ?? '错误'}，第 ${ev.attempt}/${ev.max_retries} 次重试`)
+        }
         else if (ev.type === 'assistant') onProgress(`${label} 正在写稿…`)
         else if (ev.type === 'result') result = { ok: !ev.is_error && ev.subtype === 'success', text: ev.result ?? '' }
       }
@@ -233,13 +276,21 @@ export class ReportWriterRunner {
       child.stderr.on('data', (chunk: string) => (stderr += chunk))
       child.on('error', (e) => finish(() => reject(new AppError('REPORT_WRITER_FAILED', `${label} 启动失败：${e.message}`))))
       child.on('close', (code) => {
-        if (stopped) return
+        if (settled) return
         onLine(buffer)
         finish(() => {
           const r = result as { ok: boolean; text: string } | null
           const output = cmd.format === 'stream-json' ? r?.text ?? '' : stdout
           const failed = cmd.format === 'stream-json' && r ? !r.ok : code !== 0
           if (failed) {
+            if (this.deps.failFastAuth && [r?.text, stderr, stdout].some((text) => text && isAuthError(text))) {
+              reject(authError())
+              return
+            }
+            if (this.deps.failFastAuth && [r?.text, stderr, stdout].some((text) => text && isLimitError(text))) {
+              reject(limitError())
+              return
+            }
             const message = (r ? firstLine(r.text) : '') || firstLine(stderr) || firstLine(stdout) || `退出码 ${code}`
             reject(new AppError('REPORT_WRITER_FAILED', `${label} 生成失败：${message}`, stderr.trim() || undefined))
             return

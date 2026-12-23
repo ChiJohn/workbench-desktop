@@ -6,6 +6,7 @@ import { api, unwrap } from './api'
 import { formatBytes } from './format'
 import { qk } from './queries'
 import { useReleases } from './stores/releases'
+import { useAgentChats } from './stores/agentChats'
 import { useKnowledge } from './stores/knowledge'
 import { useRecentWork } from './stores/recentWork'
 import { useReport } from './stores/report'
@@ -70,8 +71,14 @@ export function useGlobalEvents(): void {
       api.on.runnerStarted((session) => {
         runs().upsert(session)
         runs().setActive(session.runId)
-        useUi.getState().setLogTab({ kind: 'run', id: session.runId })
-        useUi.getState().setLogOpen(true)
+        const name =
+          qc.getQueryData<RegistryResult>(qk.registry)?.projects.find((p) => p.id === session.projectId)?.name ?? session.projectId
+        useUi.getState().openTab({
+          kind: 'run',
+          title: `${name}:${session.script}`,
+          runId: session.runId,
+          projectId: session.projectId
+        })
       }),
       api.on.runnerOutput((e) => {
         writeTerminal(e.runId, e.chunk)
@@ -135,8 +142,13 @@ export function useGlobalEvents(): void {
         const prev = useReleases.getState().upsert(job)
         const wasRunning = !prev || prev.jobId !== job.jobId || prev.status === 'running'
         if (wasRunning && job.status !== 'running') onReleaseFinished(qc, job)
-      })
+      }),
+      api.on.agentEvent((event) => useAgentChats.getState().applyEvent(event))
     ]
+
+    unwrap(api.agent.list())
+      .then((sessions) => sessions.forEach((s) => useAgentChats.getState().upsert(s)))
+      .catch(() => undefined)
 
     // 界面重新加载后恢复主进程中仍存在的运行实例
     unwrap(api.runner.list())

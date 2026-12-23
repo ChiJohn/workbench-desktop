@@ -26,6 +26,14 @@ describe('parseWorktreeList', () => {
       { path: 'D:/job/code/app-detached', branch: null, detached: true, bare: false }
     ])
   })
+
+  it('marks prunable worktrees', () => {
+    const out = `worktree D:/job/code/app\nHEAD abc\nbranch refs/heads/main\n\nworktree D:/job/code/stale\nHEAD def\ndetached\nprunable gitdir file points to non-existent location\n`
+    expect(parseWorktreeList(out)).toEqual([
+      { path: 'D:/job/code/app', branch: 'main', detached: false, bare: false },
+      { path: 'D:/job/code/stale', branch: null, detached: true, bare: false, prunable: true }
+    ])
+  })
 })
 
 describe('pickWorktree', () => {

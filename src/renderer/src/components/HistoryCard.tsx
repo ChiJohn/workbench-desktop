@@ -19,9 +19,11 @@ interface Props {
   projectId: string
   branch: string | null
   active: boolean
+  initialFile?: string | null
+  onInitialFileConsumed?: () => void
 }
 
-export function HistoryPanel({ projectId, branch, active }: Props) {
+export function HistoryPanel({ projectId, branch, active, initialFile, onInitialFileConsumed }: Props) {
   const [refName, setRefName] = useState(branch ?? 'HEAD')
   const [authorDraft, setAuthorDraft] = useState('')
   const [author, setAuthor] = useState('')
@@ -35,6 +37,14 @@ export function HistoryPanel({ projectId, branch, active }: Props) {
     setOpenCommit(null)
     setDiffCommit(null)
   }, [projectId, branch])
+
+  useEffect(() => {
+    if (!initialFile) return
+    setFile(initialFile)
+    setOpenCommit(null)
+    setDiffCommit(null)
+    onInitialFileConsumed?.()
+  }, [initialFile, onInitialFileConsumed])
 
   useEffect(() => {
     const next = authorDraft.trim()

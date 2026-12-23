@@ -34,7 +34,11 @@ function fakeTapd(fail: string[] = []) {
           { Workspace: { id: '4', name: '示例空间', category: 'mini_project' } }
         ])
       case '/workflows/status_map':
-        return ok(params.system === 'story' ? { status_4: '未启动', status_6: '研发中', status_8: '已上线' } : { new: '新', resolved: '已解决', closed: '已关闭' })
+        return ok(
+          params.system === 'story'
+            ? { status_4: '未启动', status_6: '研发中', status_8: '已上线' }
+            : { new: '新', resolved: '已解决', rejected: '已拒绝', closed: '已关闭' }
+        )
       case '/workflows/last_steps':
         return ok(params.system === 'story' ? { status_8: '已上线' } : { closed: '已关闭' })
       case '/iterations':
@@ -68,7 +72,10 @@ function fakeTapd(fail: string[] = []) {
         return ok({ Comment: { id: 'c1' } })
       case '/workflows/all_transitions':
         if (params.system === 'bug') {
-          return ok([{ StepPrevious: 'new', StepNext: 'resolved', Appendfield: [] }])
+          return ok([
+            { StepPrevious: 'new', StepNext: 'resolved', Appendfield: [] },
+            { StepPrevious: 'new', StepNext: 'rejected', Appendfield: [] }
+          ])
         }
         return ok([
           { StepPrevious: 'status_4', StepNext: 'status_6', Appendfield: [{ FieldName: 'owner', Notnull: 'no' }] },
@@ -231,6 +238,20 @@ describe('TapdService.detail and transition', () => {
     await service.board()
     await expect(service.transition('bug:211', 'resolved')).rejects.toMatchObject({ code: 'TAPD_NO_CREATOR' })
     expect(tapd.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+  })
+
+  it('assigns a rejected bug back to its creator and refuses when creator is missing', async () => {
+    await service.board()
+    await service.transition('bug:111', 'rejected')
+    const post = tapd.calls.find((c) => c.method === 'POST')
+    expect(post?.params).toMatchObject({
+      workspace_id: '1',
+      id: '111',
+      status: 'rejected',
+      current_user: ME,
+      current_owner: '王测试'
+    })
+    await expect(service.transition('bug:211', 'rejected')).rejects.toMatchObject({ code: 'TAPD_NO_CREATOR' })
   })
 
   it('writes an optional remark as a TAPD comment after the status changes', async () => {

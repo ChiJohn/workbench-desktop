@@ -43,8 +43,7 @@ describe('terminalDispatch', () => {
           url: 'https://www.tapd.cn/1/bugtrace/bugs/view?bug_id=101'
         },
         designs: [{ name: '充值列表页', url: 'https://figma.com/file/1' }],
-        contracts: [{ title: '导出充值记录', path: '项目/驴充充后台/接口/export.md', body: 'POST /recharge/export' }],
-        uaContext: '## 代码图谱线索（Understand Anything）\n\n- `src/views/order/recharge/index.vue`'
+        contracts: [{ title: '导出充值记录', path: '项目/驴充充后台/接口/export.md', body: 'POST /recharge/export' }]
       })
 
       expect(cardRel).toMatch(/^任务\/task-\d{8}-修复充值订单导出报错\.md$/)
@@ -52,7 +51,6 @@ describe('terminalDispatch', () => {
       expect(md).toContain('status: doing')
       expect(md).toContain('点击导出按钮时接口超时')
       expect(md).toContain('POST /recharge/export')
-      expect(md).toContain('src/views/order/recharge/index.vue')
       expect(md).toContain('派给终端 AI（Claude）处理')
       expect(readSection(md, '约定')).toBe('待填写。')
     } finally {
@@ -103,8 +101,7 @@ describe('terminalDispatch', () => {
         title: item.title,
         description: '点击导出按钮时接口超时',
         tapdItem: item,
-        knowledgeContext: knowledge,
-        uaContext: '## 代码图谱线索（Understand Anything）\n\n- `src/views/order/recharge/index.vue`'
+        knowledgeContext: knowledge
       })
       let md = readFileSync(first.cardFullPath, 'utf8')
       expect(readSection(md, '派单上下文')).toContain('### 知识库')

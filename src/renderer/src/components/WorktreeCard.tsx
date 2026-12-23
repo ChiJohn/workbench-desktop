@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { GitStashEntry, ReportWriter, WorktreeChange } from '../../../shared/types'
-import { api, unwrap } from '../api'
-import { qk, useGitDiff } from '../queries'
+import { ApiError, api, unwrap } from '../api'
+import { qk } from '../queries'
 import { toast } from '../stores/toast'
-import { DiffView } from './DiffView'
+import { inspectorKey, useUi } from '../stores/ui'
 import { WRITER_OPTIONS } from './ReportsPage'
 
 const COMMIT_WRITER_KEY = 'wb.commitWriter'
@@ -34,11 +34,11 @@ interface Props {
   onRefresh(): Promise<void>
 }
 
-export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }: Props) {
+export function WorktreePanel({ projectId, changes, stashes, onRefresh }: Props) {
   const qc = useQueryClient()
+  const openInspector = useUi((s) => s.openInspector)
+  const activeInspectorKey = useUi((s) => s.activeInspectorKey)
   const [selected, setSelected] = useState<Set<string> | null>(null)
-  const [viewing, setViewing] = useState<string | null>(null)
-  const diff = useGitDiff(projectId, active ? viewing : null)
   const [commitMsg, setCommitMsg] = useState('')
   const [writer, setWriter] = useState<ReportWriter>(loadCommitWriter)
   const [stashNote, setStashNote] = useState<string | null>(null)
@@ -55,7 +55,6 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
       const valid = new Set(changes.data.map((c) => c.path))
       return new Set([...prev].filter((p) => valid.has(p)))
     })
-    setViewing((prev) => (prev && changes.data.some((c) => c.path === prev) ? prev : null))
   }, [changes.data])
 
   const chosen = files.filter((f) => selected?.has(f.path)).map((f) => f.path)
@@ -76,14 +75,27 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
   const refreshAll = onRefresh
 
   const generateAiCommitMsg = async () => {
-    if (generatingMsg || busy || chosen.length === 0) return
+    if (generatingMsg) {
+      void api.git.cancelGenerateCommitMsg()
+      return
+    }
+    if (busy || chosen.length === 0) return
     setGeneratingMsg(true)
     try {
-      const msg = await unwrap(api.git.generateCommitMsg(projectId, chosen, writer))
-      setCommitMsg(msg)
-      toast.success('已生成提交信息，确认后可提交')
+      const suggestion = await unwrap(api.git.generateCommitMsg(projectId, chosen, writer))
+      if (suggestion.source === 'ai') {
+        setCommitMsg(suggestion.message)
+        toast.success('已生成提交信息，确认后可提交')
+      } else {
+        setCommitMsg((current) => current.trim() ? current : suggestion.message)
+        toast.failure(`${suggestion.reason}；${commitMsg.trim() ? '已保留现有提交信息' : '已填入本地草稿，请检查后提交'}`)
+      }
     } catch (err) {
-      toast.error(err, 'AI 生成提交信息失败')
+      if (err instanceof ApiError && err.code === 'REPORT_CANCELLED') {
+        toast.success('已取消 AI 生成')
+      } else {
+        toast.error(err, 'AI 生成提交信息失败')
+      }
     } finally {
       setGeneratingMsg(false)
     }
@@ -97,7 +109,6 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
       const hash = await unwrap(api.git.commit(projectId, chosen, commitMsg.trim()))
       toast.success(`已提交 ${hash}（${chosen.length} 个文件）`)
       setCommitMsg('')
-      setViewing(null)
       setSelected(null)
       await refreshAll()
     } catch (err) {
@@ -120,7 +131,6 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
     try {
       await unwrap(api.git.discard(projectId, targets))
       toast.success(`已撤销 ${targets.length} 个文件的改动`)
-      if (viewing && targets.includes(viewing)) setViewing(null)
       await refreshAll()
     } catch (err) {
       toast.error(err, '撤销改动失败')
@@ -137,7 +147,6 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
       await unwrap(api.git.stashPush(projectId, stashNote?.trim() || undefined))
       toast.success('已贮藏当前工作区改动')
       setStashNote(null)
-      setViewing(null)
       setSelected(null)
       await refreshAll()
     } catch (err) {
@@ -194,12 +203,12 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
           </div>
           <div className="change-list">
             {files.map((f) => {
-              const isOpen = viewing === f.path
+              const isOpen = activeInspectorKey === inspectorKey('diff', projectId, f.path)
               return (
                 <div key={f.path} className="change-item">
                   <div
                     className={`change-row${isOpen ? ' selected' : ''}`}
-                    onClick={() => setViewing(isOpen ? null : f.path)}
+                    onClick={() => openInspector('diff', projectId, f.path)}
                   >
                     <input
                       type="checkbox"
@@ -207,9 +216,8 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
                       onClick={(e) => e.stopPropagation()}
                       onChange={() => toggleFile(f.path)}
                     />
-                    <span className="card-arrow muted">{isOpen ? '▾' : '▸'}</span>
                     <span className="mono change-code">{f.code.replace(/ /g, '·')}</span>
-                    <span className="mono change-path" title="点击展开或收起 diff">
+                    <span className="mono change-path" title="点击在主区打开 Diff 与批注">
                       {f.path}
                     </span>
                     <button
@@ -225,17 +233,6 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
                       撤销
                     </button>
                   </div>
-                  {isOpen && (
-                    <div className="change-diff-inline">
-                      {diff.isPending ? (
-                        <p className="hint">读取 diff…</p>
-                      ) : diff.isError ? (
-                        <p className="error-text">{diff.error.message}</p>
-                      ) : (
-                        <DiffView text={diff.data ?? ''} />
-                      )}
-                    </div>
-                  )}
                 </div>
               )
             })}
@@ -276,11 +273,11 @@ export function WorktreePanel({ projectId, active, changes, stashes, onRefresh }
             <button
               className="btn"
               type="button"
-              disabled={busy || generatingMsg || chosen.length === 0}
-              title={chosen.length === 0 ? '请先勾选要提交的文件' : '根据勾选文件的 diff 自动生成提交信息'}
+              disabled={busy || (!generatingMsg && chosen.length === 0)}
+              title={generatingMsg ? '取消 AI 生成' : chosen.length === 0 ? '请先勾选要提交的文件' : '根据勾选文件的 diff 自动生成提交信息'}
               onClick={() => void generateAiCommitMsg()}
             >
-              {generatingMsg ? 'AI 生成中…' : 'AI 生成'}
+              {generatingMsg ? '取消生成' : 'AI 生成'}
             </button>
             <button
               className="btn btn-primary"

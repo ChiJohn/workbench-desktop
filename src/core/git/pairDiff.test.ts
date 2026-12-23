@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pairDiff } from '../../shared/pairDiff'
+import { formatDiffNotes, pairDiff } from '../../shared/pairDiff'
 
 describe('pairDiff', () => {
   it('aligns a changed line beside the old line', () => {
@@ -32,5 +32,22 @@ describe('pairDiff', () => {
 
   it('reports a binary diff without inventing rows', () => {
     expect(pairDiff('Binary files a/pic.png and b/pic.png differ').binary).toBe(true)
+  })
+
+  it('formats inline diff notes grouped by file and line', () => {
+    const out = formatDiffNotes([
+      { id: '1', file: 'src/a.ts', side: 'right', line: 12, code: 'const x = 1', comment: '改成常量' },
+      { id: '2', file: 'src/a.ts', side: 'left', line: 4, code: 'oldCall()', comment: '不要删掉兼容逻辑' },
+      { id: '3', file: 'src/b.ts', side: 'right', line: 1, code: '', comment: '补注释' }
+    ])
+    expect(out).toBe([
+      '审查批注：',
+      '- src/a.ts',
+      '  - L4 [旧]：不要删掉兼容逻辑（`oldCall()`）',
+      '  - L12 [新]：改成常量（`const x = 1`）',
+      '- src/b.ts',
+      '  - L1 [新]：补注释'
+    ].join('\n'))
+    expect(formatDiffNotes([])).toBe('')
   })
 })

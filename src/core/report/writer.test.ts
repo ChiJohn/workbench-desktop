@@ -34,6 +34,27 @@ describe('resolveWriter', () => {
     expect(cmd.args).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--tools', 'Read,Grep,Glob', '--no-session-persistence'])
   })
 
+  it('isolates hooks, mcp, and reasoning for fast-profile claude and codex', () => {
+    const exe = join('D:\\nvm\\nodejs', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
+    const fastClaude = resolveWriter({ workspace: 'T', profile: 'fast' }, { PATH: 'D:\\nvm\\nodejs' }, fsOf([join('D:\\nvm\\nodejs', 'claude.cmd'), exe]))
+    expect(fastClaude.args).toContain('--disable-slash-commands')
+    expect(fastClaude.args).toContain('--settings')
+    expect(fastClaude.args).toContain('{"disableAllHooks":true}')
+
+    const fastCodex = resolveWriter({ writer: 'codex', workspace: 'T', profile: 'fast' }, { PATH: 'D:\\bin' }, fsOf([join('D:\\bin', 'codex.exe')]))
+    expect(fastCodex.args).toEqual([
+      'exec',
+      '--ephemeral',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'read-only',
+      '-c',
+      'model_reasoning_effort=low',
+      '-c',
+      'mcp_servers={}'
+    ])
+  })
+
   it('reports a missing writer', () => {
     expect(() => resolveWriter({ workspace: 'T' }, { PATH: 'C:\\x' }, fsOf([]))).toThrow(expect.objectContaining({ code: 'REPORT_WRITER_MISSING' }))
     expect(() => resolveWriter({ writer: 'claude', claudePath: 'D:\\nope.exe', workspace: 'T' }, {}, fsOf([]))).toThrow(AppError)
@@ -88,10 +109,10 @@ function fakeChild() {
 const claude: WriterCommand = { writer: 'claude', command: 'claude.exe', args: [], format: 'stream-json' }
 const cursor: WriterCommand = { writer: 'cursor', command: 'node.exe', args: ['index.js'], format: 'text' }
 
-function runner(child: ChildProcessWithoutNullStreams, timeoutMs?: number) {
+function runner(child: ChildProcessWithoutNullStreams, timeoutMs?: number, failFastAuth = false) {
   const kill = vi.fn(async () => {})
   const spawn = vi.fn(() => child)
-  return { r: new ReportWriterRunner({ spawn, kill, timeoutMs }), kill, spawn }
+  return { r: new ReportWriterRunner({ spawn, kill, timeoutMs, failFastAuth }), kill, spawn }
 }
 
 describe('ReportWriterRunner', () => {
@@ -120,6 +141,37 @@ describe('ReportWriterRunner', () => {
     f.out.write('{"type":"result","subtype":"success","is_error":true,"result":"API Error: 503 upstream\\nmore"}\n')
     f.close(1)
     await expect(done).rejects.toMatchObject({ code: 'REPORT_WRITER_FAILED', message: 'Claude 生成失败：API Error: 503 upstream' })
+  })
+
+  it('fails immediately on a definitive authentication retry instead of consuming the timeout', async () => {
+    const f = fakeChild()
+    const { r, kill } = runner(f.child, undefined, true)
+    const done = r.run(claude, 'p', 'C:\\tmp', () => {})
+    f.out.write('{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"error_status":401}\n')
+    expect(r.running).toBe(false)
+    await expect(done).rejects.toMatchObject({ code: 'REPORT_WRITER_AUTH' })
+    expect(kill).toHaveBeenCalledWith(42)
+    f.close(1)
+  })
+
+  it('classifies a CLI login error without exposing stderr in the result', async () => {
+    const f = fakeChild()
+    const { r } = runner(f.child, undefined, true)
+    const done = r.run(cursor, 'p', 'C:\\tmp', () => {})
+    f.err.write('Error: not logged in\n')
+    f.close(1)
+    await expect(done).rejects.toMatchObject({ code: 'REPORT_WRITER_AUTH', detail: undefined })
+  })
+
+  it('lets a recoverable provider retry finish in fast-auth mode', async () => {
+    const f = fakeChild()
+    const { r, kill } = runner(f.child, undefined, true)
+    const done = r.run(claude, 'p', 'C:\\tmp', () => {})
+    f.out.write('{"type":"system","subtype":"api_retry","error_status":503}\n')
+    f.out.write('{"type":"result","subtype":"success","result":"fix: example"}\n')
+    f.close(0)
+    await expect(done).resolves.toBe('fix: example')
+    expect(kill).not.toHaveBeenCalled()
   })
 
   it('returns plain text output and fails on a non-zero exit with stderr', async () => {

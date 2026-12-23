@@ -122,6 +122,22 @@ describe('GitService', () => {
     expect(existsSync(join(cwd, 'local.env'))).toBe(true)
   })
 
+  it('prunes a worktree whose .git file was deleted externally when force is enabled', async () => {
+    const repo = join(root, 'repo')
+    const cwd = join(root, 'stale')
+    initRepo(repo)
+    commit(repo, 'a.txt', 'init')
+    sh(repo, 'worktree', 'add', '-b', 'stale-feat', cwd)
+    rmSync(join(cwd, '.git'), { force: true })
+    await expect(git.removeProjectWorktree(repo, cwd, [])).rejects.toMatchObject({ code: 'WORKTREE_PRUNABLE' })
+    const res = await git.removeProjectWorktree(repo, cwd, [], { force: true })
+    expect(res.deletedBranch).toBeNull()
+    expect(res.warning).toContain('残留目录')
+    expect(existsSync(cwd)).toBe(true)
+    const listed = await git.worktrees(repo)
+    expect(listed.some((t) => t.path.toLowerCase().includes('stale'))).toBe(false)
+  })
+
   it('lists remote branches and checks one out as a local tracking branch', async () => {
     const remote = join(root, 'remote.git')
     sh(root, 'init', '-q', '--bare', '-b', 'main', remote)

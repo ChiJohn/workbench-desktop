@@ -21,9 +21,6 @@ export const qk = {
   cnbSummary: ['cnbSummary'] as const,
   cnbList: (id: string) => ['cnbList', id] as const,
   cnbTriggers: (id: string, branch: string) => ['cnbTriggers', id, branch] as const,
-  uaGraph: (id: string) => ['uaGraph', id] as const,
-  uaDiffImpact: (id: string, paths: string[]) => ['uaDiffImpact', id, ...paths] as const,
-  uaVault: ['uaVault'] as const,
   align: (key: string) => ['align', key] as const,
   tapdBoard: ['tapdBoard'] as const,
   tapdDetail: (key: string) => ['tapdDetail', key] as const,
@@ -316,7 +313,9 @@ export async function refreshWorktreeView(qc: QueryClient, projectId: string): P
     qc.invalidateQueries({ queryKey: qk.releaseInfo(projectId) }),
     qc.invalidateQueries({ queryKey: qk.scripts(projectId) }),
     qc.invalidateQueries({ queryKey: ['gitHistory', projectId] }),
-    qc.invalidateQueries({ queryKey: ['gitHistoryRefs', projectId] })
+    qc.invalidateQueries({ queryKey: ['gitHistoryRefs', projectId] }),
+    qc.invalidateQueries({ queryKey: ['projectFiles', projectId] }),
+    qc.invalidateQueries({ queryKey: ['projectFilePreview', projectId] })
   ])
 }
 
@@ -409,6 +408,19 @@ export function useSavePrefs() {
 export async function openWith(id: string, opener: OpenerKind): Promise<void> {
   try {
     await unwrap(api.launcher.open(id, opener))
+  } catch (e) {
+    toast.error(e, '打开失败')
+  }
+}
+
+export async function openRemote(projectId: string): Promise<void> {
+  try {
+    const url = await unwrap(api.git.remoteWeb(projectId))
+    if (!url) {
+      toast.error(new Error('这个仓库没有可打开的远程地址'), '打开失败')
+      return
+    }
+    await unwrap(api.app.openExternal(url))
   } catch (e) {
     toast.error(e, '打开失败')
   }

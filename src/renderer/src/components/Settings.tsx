@@ -12,11 +12,12 @@ import { ApiError, api, unwrap } from '../api'
 import { qk, refreshTapdBoard, useHostTools, useSavePrefs } from '../queries'
 import { toast } from '../stores/toast'
 import { useUi } from '../stores/ui'
-import { IconFolder, IconKeyboard, IconKnowledge, IconMultica, IconPlug } from './Icons'
+import { IconBranch, IconFolder, IconKeyboard, IconKnowledge, IconMultica, IconPlug } from './Icons'
 import { MulticaSettings } from './MulticaSettings'
 import { KnowledgeSettings } from './KnowledgeSettings'
 import { LookupSettings } from './LookupSettings'
 import { ReportSettings } from './ReportSettings'
+import { ReposSettings } from './ReposSettings'
 
 interface Props {
   prefs?: Prefs
@@ -32,6 +33,8 @@ function GroupIcon({ id }: { id: SettingsGroupId }) {
   switch (id) {
     case 'general':
       return <IconFolder size={15} />
+    case 'repos':
+      return <IconBranch size={15} />
     case 'hotkeys':
       return <IconKeyboard size={15} />
     case 'integrations':
@@ -459,6 +462,13 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
 
       <div className="settings-layout">
         <aside className="settings-nav" aria-label="设置分组">
+          <button
+            type="button"
+            className="btn btn-ghost settings-back-btn"
+            onClick={() => useUi.getState().closeSettings()}
+          >
+            ← 返回工作台
+          </button>
           <div className="settings-nav-list" role="tablist" aria-orientation="vertical">
             {SETTINGS_GROUPS.map((group) => {
               const active = group.id === activeGroup
@@ -629,6 +639,10 @@ export function Settings({ prefs, registry, registryError, tapdStatus, apifoxSta
                 )}
               </section>
             </>
+          )}
+
+          {activeGroup === 'repos' && (
+            <ReposSettings projects={registry?.projects ?? []} prefs={prefs} />
           )}
 
           {activeGroup === 'hotkeys' && (

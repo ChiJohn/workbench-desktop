@@ -1,13 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_ASSISTANT_HOTKEY, DEFAULT_COMMAND_HOTKEY, acceleratorLabel } from '../../../shared/accelerator'
 import type { Project } from '../../../shared/types'
-import { qk, useFetchAll, usePrefs } from '../queries'
+import { projectIdFromContextKey, worktreePathKeyFromContextKey } from '../../../shared/workbenchLayout'
+import { usePrefs } from '../queries'
 import { useUi } from '../stores/ui'
 import { UI_THEMES, type UiTheme } from '../theme'
 import {
-  IconFetch,
   IconMoon,
-  IconRefresh,
+  IconPanelLeft,
+  IconPanelRight,
   IconSearch,
   IconSparkles,
   IconSticky,
@@ -23,11 +23,14 @@ function ThemeIcon({ theme }: { theme: UiTheme }) {
 }
 
 export function Toolbar({ projects }: Props) {
-  const qc = useQueryClient()
   const showOverview = useUi((s) => s.showOverview)
-  const fetchAll = useFetchAll(projects)
   const assistantOpen = useUi((s) => s.assistantOpen)
   const stickyOpen = useUi((s) => s.stickyOpen)
+  const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
+  const toggleSidebar = useUi((s) => s.toggleSidebar)
+  const activeContextKey = useUi((s) => s.activeContextKey)
+  const contextTab = useUi((s) => s.contextTab)
+  const toggleContextDrawer = useUi((s) => s.toggleContextDrawer)
   const theme = useUi((s) => s.theme)
   const setTheme = useUi((s) => s.setTheme)
   const prefs = usePrefs()
@@ -36,24 +39,51 @@ export function Toolbar({ projects }: Props) {
   const assistantChord = prefs.data?.assistantHotkey
   const assistantHotkey = assistantChord === '' ? '' : acceleratorLabel(assistantChord || DEFAULT_ASSISTANT_HOTKEY)
 
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: qk.registry })
-    qc.invalidateQueries({ queryKey: qk.status })
-  }
+  const projectId = projectIdFromContextKey(activeContextKey)
+  const project = projectId ? projects.find((p) => p.id === projectId) : undefined
+  const wtKey = worktreePathKeyFromContextKey(activeContextKey)
+  const wtLabel = wtKey ? wtKey.split('/').filter(Boolean).at(-1) : null
 
   return (
-    <header className="toolbar">
-      <button type="button" className="brand" title="回到总览" onClick={showOverview}>
-        <span className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="12" height="12">
-            <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="0.7" />
-            <rect x="9" y="2.5" width="4.5" height="4.5" rx="0.7" />
-            <rect x="2.5" y="9" width="4.5" height="4.5" rx="0.7" />
-            <rect x="9" y="9" width="4.5" height="4.5" rx="0.7" />
-          </svg>
+    <header className="toolbar toolbar-orca">
+      <div className="toolbar-left">
+        <button
+          type="button"
+          className="btn btn-small btn-ghost btn-icon"
+          title={sidebarCollapsed ? '展开左栏' : '收起左栏'}
+          aria-label={sidebarCollapsed ? '展开左栏' : '收起左栏'}
+          onClick={toggleSidebar}
+        >
+          <IconPanelLeft size={15} />
+        </button>
+        <button type="button" className="brand" title="回到总览" onClick={showOverview}>
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="12" height="12">
+              <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="0.7" />
+              <rect x="9" y="2.5" width="4.5" height="4.5" rx="0.7" />
+              <rect x="2.5" y="9" width="4.5" height="4.5" rx="0.7" />
+              <rect x="9" y="9" width="4.5" height="4.5" rx="0.7" />
+            </svg>
+          </span>
+          Workbench
+        </button>
+        <span className="toolbar-crumb ellipsis">
+          <span className="muted">/</span>
+          {project ? (
+            <>
+              <span className="toolbar-crumb-proj">{project.name}</span>
+              {wtLabel && wtLabel !== project.id && (
+                <>
+                  <span className="muted">/</span>
+                  <span className="mono muted ellipsis">{wtLabel}</span>
+                </>
+              )}
+            </>
+          ) : (
+            <span className="muted">全局</span>
+          )}
         </span>
-        Workbench
-      </button>
+      </div>
 
       <div className="toolbar-center">
         <button
@@ -63,7 +93,7 @@ export function Toolbar({ projects }: Props) {
           onClick={() => useUi.getState().setCommandOpen(true)}
         >
           <IconSearch size={13} />
-          <span className="cmdk-center-text ellipsis">搜索项目、任务、命令或知识库…</span>
+          <span className="cmdk-center-text ellipsis">搜索工作树、Tab、任务或设置…</span>
           {commandHotkey && <span className="cmdk-kbd mono">{commandHotkey}</span>}
         </button>
       </div>
@@ -89,23 +119,6 @@ export function Toolbar({ projects }: Props) {
 
         <button
           type="button"
-          className="btn btn-small btn-ghost"
-          title="对全部项目执行 git fetch"
-          disabled={fetchAll.isPending}
-          onClick={() => fetchAll.mutate()}
-        >
-          <IconFetch size={14} />
-          <span>{fetchAll.isPending ? 'Fetch…' : 'Fetch'}</span>
-        </button>
-        <button type="button" className="btn btn-small btn-ghost" title="刷新项目列表与 Git 状态" onClick={refresh}>
-          <IconRefresh size={14} />
-          <span>刷新</span>
-        </button>
-
-        <span className="toolbar-sep" aria-hidden="true" />
-
-        <button
-          type="button"
           data-tool="assistant"
           title={assistantHotkey ? `助手（${assistantHotkey}）` : '助手'}
           className={`btn btn-small btn-ghost${assistantOpen ? ' active' : ''}`}
@@ -118,7 +131,7 @@ export function Toolbar({ projects }: Props) {
         <button
           type="button"
           data-tool="sticky"
-          title="便利贴"
+          title="便利贴与待办"
           className={`btn btn-small btn-ghost${stickyOpen ? ' active' : ''}`}
           aria-pressed={stickyOpen}
           onClick={() => useUi.getState().toggleSticky()}
@@ -126,6 +139,22 @@ export function Toolbar({ projects }: Props) {
           <IconSticky size={14} />
           <span>便利贴</span>
         </button>
+
+        {projectId && (
+          <>
+            <span className="toolbar-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={`btn btn-small btn-ghost btn-icon${contextTab ? ' active' : ''}`}
+              title={contextTab ? '收起右侧检查器（Ctrl+\\）' : '展开右侧检查器：概览 / 文件 / Git（Ctrl+\\）'}
+              aria-label={contextTab ? '收起右侧检查器' : '展开右侧检查器'}
+              aria-pressed={Boolean(contextTab)}
+              onClick={toggleContextDrawer}
+            >
+              <IconPanelRight size={15} />
+            </button>
+          </>
+        )}
       </div>
     </header>
   )
